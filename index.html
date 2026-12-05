@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>מתכנן חדרים — תצוגת דו-ממד ותלת-ממד</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./src/styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <!-- Sidebar (Right side in RTL) -->
+    <aside id="sidebar" class="sidebar">
+      <header class="sidebar-header">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+              <polyline points="9 22 9 12 15 12 15 22"></polyline>
+            </svg>
+          </div>
+          <div>
+            <h1>מתכנן חדרים</h1>
+            <p class="brand-subtitle">תכנון ריהוט בדו-ממד ותלת-ממד</p>
+          </div>
+        </div>
+        <button id="btn-collapse-sidebar" class="icon-btn" title="כווץ תפריט" aria-label="כווץ תפריט">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+        </button>
+      </header>
+
+      <!-- Sidebar Navigation Tabs -->
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="furniture" role="tab" aria-selected="true">ריהוט</button>
+        <button class="tab" data-tab="room" role="tab" aria-selected="false">חדר ורשת</button>
+        <button class="tab" data-tab="snapshots" role="tab" aria-selected="false">שמירות</button>
+      </nav>
+
+      <!-- Tab: Add Furniture -->
+      <section id="tab-furniture" class="tab-panel active">
+        <div class="section-label">בחר סוג רהיט</div>
+        <div class="furniture-type-grid" id="furniture-type-grid">
+          <button class="type-card active" data-type="desk">
+            <span class="type-icon">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <rect x="3" y="6" width="18" height="3" rx="1"></rect>
+                <path d="M5 9v10"></path>
+                <rect x="14" y="9" width="5" height="9" rx="0.5"></rect>
+                <line x1="15.5" y1="12" x2="17.5" y2="12"></line>
+                <line x1="15.5" y1="15" x2="17.5" y2="15"></line>
+              </svg>
+            </span>
+            <span class="type-name">שולחן מחשב</span>
+          </button>
+
+          <button class="type-card" data-type="cabinet">
+            <span class="type-icon">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <rect x="4" y="3" width="16" height="18" rx="1.5"></rect>
+                <line x1="12" y1="3" x2="12" y2="21"></line>
+                <circle cx="9.5" cy="12" r="0.8" fill="currentColor"></circle>
+                <circle cx="14.5" cy="12" r="0.8" fill="currentColor"></circle>
+              </svg>
+            </span>
+            <span class="type-name">ארון</span>
+          </button>
+
+          <button class="type-card" data-type="kids-bed">
+            <span class="type-icon">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M3 7v11"></path>
+                <path d="M21 11v7"></path>
+                <path d="M3 14h18"></path>
+                <path d="M3 10h6a2 2 0 0 1 2 2v2"></path>
+                <path d="M6 10V8"></path>
+                <path d="M11 11h10v3H11"></path>
+              </svg>
+            </span>
+            <span class="type-name">מיטת ילדים</span>
+          </button>
+
+          <button class="type-card" data-type="sofa-bed">
+            <span class="type-icon">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M4 10V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3"></path>
+                <path d="M2 11a2 2 0 0 1 2-2h1a2 2 0 0 1 2 2v2h10v-2a2 2 0 0 1 2-2h1a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5z"></path>
+                <path d="M5 18v2"></path>
+                <path d="M19 18v2"></path>
+              </svg>
+            </span>
+            <span class="type-name">מיטת ספה</span>
+          </button>
+
+          <button class="type-card type-card-full" data-type="custom">
+            <span class="type-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+                <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+                <line x1="12" y1="22.08" x2="12" y2="12"></line>
+              </svg>
+            </span>
+            <span class="type-name">רהיט מותאם אישית (שם ומידות חופשיות)</span>
+          </button>
+        </div>
+
+        <form id="add-furniture-form" class="card-form">
+          <div class="field">
+            <label for="add-name">שם הרהיט</label>
+            <input id="add-name" type="text" value="שולחן מחשב" placeholder="לדוגמה: שידה, כוורת, כורסה..." maxlength="36" required />
+          </div>
+
+          <div class="field-row-3">
+            <div class="field">
+              <label for="add-width">רוחב <span class="unit">ס״מ</span></label>
+              <input id="add-width" type="number" min="20" max="600" step="5" value="120" required />
+            </div>
+            <div class="field">
+              <label for="add-depth">אורך <span class="unit">ס״מ</span></label>
+              <input id="add-depth" type="number" min="20" max="600" step="5" value="60" required />
+            </div>
+            <div class="field">
+              <label for="add-height">גובה <span class="unit">ס״מ</span></label>
+              <input id="add-height" type="number" min="20" max="400" step="5" value="75" required />
+            </div>
+          </div>
+
+          <!-- Dynamic Opening Settings (Cabinet, Sofa Bed, optional Custom) -->
+          <div id="opening-settings" class="opening-box hidden">
+            <div class="opening-header">
+              <span id="opening-label">מידת פתיחה</span>
+              <span id="opening-hint" class="pill-mini">לחיצה לפתיחה</span>
+            </div>
+            <div class="field-row-2" id="opening-fields-row">
+              <div class="field">
+                <label for="add-opening" id="add-opening-field-label">פתיחה <span class="unit">ס״מ</span></label>
+                <input id="add-opening" type="number" min="0" max="250" step="5" value="50" />
+              </div>
+              <div class="field" id="door-style-wrap">
+                <label for="add-door-style">סוג דלתות</label>
+                <select id="add-door-style">
+                  <option value="double">דלת כפולה</option>
+                  <option value="single-left">דלת יחידה (שמאל)</option>
+                  <option value="single-right">דלת יחידה (ימין)</option>
+                </select>
+              </div>
+            </div>
+            <div id="opening-total-info" class="helper-text"></div>
+          </div>
+
+          <div class="field">
+            <label>צבע / גימור</label>
+            <div class="color-swatches" id="add-color-swatches"></div>
+          </div>
+
+          <button type="submit" class="btn-primary btn-full">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            הוסף לחדר
+          </button>
+        </form>
+
+        <!-- Items List in Room -->
+        <div class="list-header">
+          <span class="section-label">רהיטים בחדר (<span id="item-count">0</span>)</span>
+          <div class="inline-actions">
+            <button id="btn-load-demo" class="text-btn" title="טען חדר לדוגמה">דוגמה</button>
+            <button id="btn-clear-room" class="text-btn danger" title="נקה את כל הרהיטים">נקה הכל</button>
+          </div>
+        </div>
+        <div id="furniture-list" class="item-list"></div>
+      </section>
+
+      <!-- Tab: Room & Grid -->
+      <section id="tab-room" class="tab-panel">
+        <div class="section-label">מידות החדר</div>
+        <div class="card-form">
+          <div class="room-summary" id="room-summary">4.20 מ׳ × 3.60 מ׳ • 15.1 מ״ר</div>
+          <div class="field-row-3">
+            <div class="field">
+              <label for="room-width">רוחב <span class="unit">ס״מ</span></label>
+              <input id="room-width" type="number" min="150" max="1500" step="10" value="420" />
+            </div>
+            <div class="field">
+              <label for="room-length">אורך <span class="unit">ס״מ</span></label>
+              <input id="room-length" type="number" min="150" max="1500" step="10" value="360" />
+            </div>
+            <div class="field">
+              <label for="room-height">גובה <span class="unit">ס״מ</span></label>
+              <input id="room-height" type="number" min="180" max="500" step="10" value="260" />
+            </div>
+          </div>
+          <div class="toggle-row">
+            <label for="toggle-cutaway">הסתר קירות קדמיים אוטומטית (תלת-ממד)</label>
+            <input id="toggle-cutaway" type="checkbox" checked />
+          </div>
+          <div class="toggle-row">
+            <label for="toggle-labels">הצג תוויות ומידות</label>
+            <input id="toggle-labels" type="checkbox" checked />
+          </div>
+        </div>
+
+        <div class="section-label" style="margin-top: 16px;">רשת רצפה (גריד)</div>
+        <div class="card-form">
+          <div class="toggle-row">
+            <label for="toggle-grid">הצג רשת על הרצפה</label>
+            <input id="toggle-grid" type="checkbox" checked />
+          </div>
+          <div class="toggle-row">
+            <label for="toggle-snap">הצמד רהיטים לרשת</label>
+            <input id="toggle-snap" type="checkbox" checked />
+          </div>
+          <div class="field">
+            <div class="slider-header">
+              <label for="grid-scale-sidebar">גודל משבצת ברשת</label>
+              <span class="badge" id="grid-size-label">50 ס״מ</span>
+            </div>
+            <input id="grid-scale-sidebar" type="range" min="10" max="100" step="5" value="50" />
+            <div class="slider-ticks">
+              <span>10 ס״מ</span>
+              <span>50 ס״מ</span>
+              <span>100 ס״מ</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab: Snapshots -->
+      <section id="tab-snapshots" class="tab-panel">
+        <div class="section-label">שמירת מצב נוכחי (סנאפשוט)</div>
+        <form id="snapshot-form" class="card-form">
+          <div class="field">
+            <label for="snapshot-name">שם השמירה</label>
+            <input id="snapshot-name" type="text" placeholder="לדוגמה: סידור חדר ילדים א׳" maxlength="48" />
+          </div>
+          <button type="submit" class="btn-primary btn-full">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+              <polyline points="17 21 17 13 7 13 7 21"></polyline>
+              <polyline points="7 3 7 8 15 8"></polyline>
+            </svg>
+            שמור מצב נוכחי
+          </button>
+        </form>
+
+        <div class="section-label" style="margin-top: 16px;">מצבים שמורים</div>
+        <div id="snapshot-list" class="snapshot-list"></div>
+
+        <div class="section-label" style="margin-top: 16px;">גיבוי ושיתוף</div>
+        <div class="card-form backup-grid">
+          <button id="btn-export-json" class="btn-secondary" type="button">ייצוא JSON</button>
+          <button id="btn-import-json" class="btn-secondary" type="button">ייבוא JSON</button>
+          <button id="btn-copy-link" class="btn-secondary btn-span-2" type="button">העתק קישור לשיתוף</button>
+          <input id="import-file-input" type="file" accept=".json,application/json" hidden />
+        </div>
+      </section>
+    </aside>
+
+    <!-- Main 3D/2D Canvas Area -->
+    <main class="viewport-wrap">
+      <button id="btn-expand-sidebar" class="floating-expand hidden" title="פתח תפריט" aria-label="פתח תפריט">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 18 9 12 15 6"></polyline>
+        </svg>
+      </button>
+
+      <!-- Top Floating Bar -->
+      <div class="top-toolbar">
+        <div class="segmented-control" role="group" aria-label="מצב תצוגה">
+          <button id="btn-view-2d" class="seg-btn" data-view="2d">דו-ממד (2D)</button>
+          <button id="btn-view-3d" class="seg-btn active" data-view="3d">תלת-ממד (3D)</button>
+        </div>
+
+        <div class="toolbar-divider"></div>
+
+        <button id="btn-reset-camera" class="toolbar-btn" title="אפס זווית מצלמה">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+          איפוס תצוגה
+        </button>
+
+        <button id="btn-quick-snapshot" class="toolbar-btn" title="שמירה מהירה של המצב הנוכחי">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+            <circle cx="12" cy="13" r="4"></circle>
+          </svg>
+          שמור מצב
+        </button>
+
+        <div id="status-pill" class="status-pill status-ok">
+          <span class="status-dot"></span>
+          <span id="status-text">סידור תקין</span>
+        </div>
+      </div>
+
+      <!-- Canvas Container + 2D/3D Label Overlay -->
+      <div id="canvas-container" class="canvas-container"></div>
+      <div id="label-overlay" class="label-overlay"></div>
+
+      <!-- Selected Furniture Inspector -->
+      <div id="inspector" class="inspector hidden">
+        <div class="inspector-header">
+          <div style="flex:1; min-width: 0;">
+            <div class="inspector-type" id="insp-type">מיטת ספה</div>
+            <input id="insp-name-input" class="inspector-name-input" type="text" maxlength="36" aria-label="שם הרהיט" />
+          </div>
+          <button id="btn-close-inspector" class="icon-btn" title="בטל בחירה">&times;</button>
+        </div>
+
+        <div class="inspector-actions">
+          <button id="btn-rotate-ccw" class="btn-secondary btn-sm" title="סובב 90° שמאלה (Shift+R)">↺ 90°</button>
+          <button id="btn-rotate-cw" class="btn-secondary btn-sm" title="סובב 90° ימינה (R)">↻ 90°</button>
+          <button id="btn-toggle-open" class="btn-accent btn-sm hidden">פתח</button>
+        </div>
+
+        <div class="inspector-grid">
+          <div class="field">
+            <label for="insp-width">רוחב</label>
+            <input id="insp-width" type="number" min="20" max="600" step="5" />
+          </div>
+          <div class="field">
+            <label for="insp-depth">אורך</label>
+            <input id="insp-depth" type="number" min="20" max="600" step="5" />
+          </div>
+          <div class="field">
+            <label for="insp-height">גובה</label>
+            <input id="insp-height" type="number" min="20" max="400" step="5" />
+          </div>
+        </div>
+
+        <div id="insp-opening-wrap" class="inspector-opening hidden">
+          <div class="field">
+            <label for="insp-opening" id="insp-opening-label">פתיחה (ס״מ)</label>
+            <input id="insp-opening" type="number" min="0" max="250" step="5" />
+          </div>
+        </div>
+
+        <div class="inspector-pos" id="insp-pos">מיקום: X 0 ס״מ, Z 0 ס״מ • 0°</div>
+
+        <div class="inspector-footer">
+          <button id="btn-duplicate-item" class="btn-secondary btn-sm">שכפל</button>
+          <button id="btn-delete-item" class="btn-danger btn-sm">מחק</button>
+        </div>
+      </div>
+
+      <!-- Bottom Floating Bar: Floor Grid Scale Scrollbar & Quick Controls -->
+      <div class="bottom-bar">
+        <label class="grid-inline-toggle" title="הצג / הסתר רשת רצפה">
+          <input id="toggle-grid-quick" type="checkbox" checked />
+          <span>רשת</span>
+        </label>
+        <input id="grid-scale-quick" class="grid-scrollbar" type="range" min="10" max="100" step="5" value="50" aria-label="קנה מידה לרשת רצפה" />
+        <span class="grid-readout" id="grid-size-quick">50 ס״מ</span>
+        <div class="toolbar-divider"></div>
+        <label class="grid-inline-toggle" title="הצמד רהיטים לרשת בזמן גרירה">
+          <input id="toggle-snap-quick" type="checkbox" checked />
+          <span>הצמדה</span>
+        </label>
+      </div>
+
+      <!-- Subtle Controls Hint -->
+      <div class="hint-pill">
+        גרירה להזזה • לחיצה על ארון / מיטת ספה לפתיחה • <strong>R</strong> סיבוב • <strong>V</strong> דו/תלת-ממד
+      </div>
+
+      <!-- Toast Notifications -->
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    </main>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

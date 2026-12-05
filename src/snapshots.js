@@ -1,0 +1,132 @@
+const AUTOSAVE_KEY = 'room_planner_autosave_v1';
+const SNAPSHOTS_KEY = 'room_planner_snapshots_v1';
+
+function cloneState(state) {
+  return JSON.parse(JSON.stringify(state));
+}
+
+export function validateState(raw) {
+  if (!raw || typeof raw !== 'object' || !raw.room || !Array.isArray(raw.items)) {
+    return null;
+  }
+  return {
+    version: 1,
+    room: {
+      width: Math.max(150, Math.min(1500, Number(raw.room.width) || 420)),
+      length: Math.max(150, Math.min(1500, Number(raw.room.length) || 360)),
+      height: Math.max(180, Math.min(500, Number(raw.room.height) || 260)),
+    },
+    grid: {
+      visible: raw.grid?.visible ?? true,
+      size: Math.max(10, Math.min(100, Number(raw.grid?.size) || 50)),
+      snap: raw.grid?.snap ?? true,
+    },
+    viewMode: raw.viewMode === '2d' ? '2d' : '3d',
+    cutawayWalls: raw.cutawayWalls ?? true,
+    showLabels: raw.showLabels ?? true,
+    items: raw.items
+      .filter((it) => it && ['desk', 'cabinet', 'kids-bed', 'sofa-bed', 'custom'].includes(it.type))
+      .map((it, idx) => ({
+        id: String(it.id || `item-${Date.now()}-${idx}`),
+        type: it.type,
+        name: String(it.name || it.type).slice(0, 40),
+        width: Math.max(20, Math.min(600, Number(it.width) || 100)),
+        depth: Math.max(20, Math.min(600, Number(it.depth) || 60)),
+        height: Math.max(20, Math.min(400, Number(it.height) || 80)),
+        openingSize: Math.max(0, Math.min(250, Number(it.openingSize) || 0)),
+        doorStyle: it.doorStyle || (it.type === 'cabinet' ? 'double' : null),
+        color: typeof it.color === 'string' ? it.color : '#64748b',
+        x: Number(it.x) || 0,
+        z: Number(it.z) || 0,
+        rotation: ((Number(it.rotation) || 0) % 360 + 360) % 360,
+        isOpen: Boolean(it.isOpen),
+      })),
+  };
+}
+
+export function saveAutosave(state) {
+  try {
+    localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadAutosave() {
+  try {
+    const raw = localStorage.getItem(AUTOSAVE_KEY);
+    if (!raw) return null;
+    return validateState(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+export function listSnapshots() {
+  try {
+    const raw = localStorage.getItem(SNAPSHOTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeSnapshots(list) {
+  localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(list));
+}
+
+export function saveSnapshot(name, state) {
+  const list = listSnapshots();
+  const cleanName = (name || '').trim() || `שמירה ${list.length + 1}`;
+  const snapshot = {
+    id: `snap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: cleanName,
+    createdAt: new Date().toISOString(),
+    state: cloneState(state),
+  };
+  list.unshift(snapshot);
+  writeSnapshots(list);
+  return snapshot;
+}
+
+export function deleteSnapshot(id) {
+  const list = listSnapshots().filter((s) => s.id !== id);
+  writeSnapshots(list);
+  return list;
+}
+
+export function encodeStateToHash(state) {
+  const json = JSON.stringify(state);
+  const bytes = new TextEncoder().encode(json);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return '#snapshot=' + encodeURIComponent(btoa(bin));
+}
+
+export function decodeStateFromHash(hash) {
+  try {
+    if (!hash || !hash.startsWith('#snapshot=')) return null;
+    const b64 = decodeURIComponent(hash.slice('#snapshot='.length));
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const json = new TextDecoder().decode(bytes);
+    return validateState(JSON.parse(json));
+  } catch {
+    return null;
+  }
+}
+
+export function downloadStateJson(state, filename = 'room-planner-snapshot.json') {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}

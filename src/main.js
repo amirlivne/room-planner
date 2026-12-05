@@ -1,0 +1,1297 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { FURNITURE_PRESETS, createDefaultState } from './config.js';
+import { RoomMesh } from './room.js';
+import { FloorGrid } from './grid.js';
+import { FurnitureObject } from './furniture.js';
+import { detectCollisions, clampItemToRoom } from './collision.js';
+import {
+  saveAutosave,
+  loadAutosave,
+  listSnapshots,
+  saveSnapshot,
+  deleteSnapshot,
+  encodeStateToHash,
+  decodeStateFromHash,
+  downloadStateJson,
+  validateState,
+} from './snapshots.js';
+
+function itemCanOpen(item) {
+  if (!item) return false;
+  if (item.type === 'cabinet' || item.type === 'sofa-bed') return true;
+  if (item.type === 'custom' && (item.openingSize || 0) > 0) return true;
+  return false;
+}
+
+class RoomPlannerApp {
+  constructor() {
+    this.container = document.getElementById('canvas-container');
+    this.labelOverlay = document.getElementById('label-overlay');
+
+    // Load initial state: URL hash -> localStorage autosave -> default demo room
+    const fromHash = decodeStateFromHash(window.location.hash);
+    const fromStorage = loadAutosave();
+    this.state = fromHash || fromStorage || createDefaultState();
+
+    this.selectedId = null;
+    this.furnitureMap = new Map(); // id -> FurnitureObject
+    this.collidingIds = new Set();
+
+    // Pointer interaction state
+    this.raycaster = new THREE.Raycaster();
+    this.pointer = new THREE.Vector2();
+    this.floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    this.dragState = null;
+
+    // Form state
+    this.activeCreateType = 'desk';
+    this.activeCreateColor = FURNITURE_PRESETS.desk.defaultColor;
+    this.openingManuallyEdited = false;
+
+    this.toastTimer = null;
+    this.clock = new THREE.Clock();
+
+    this.initThree();
+    this.initSceneObjects();
+    this.initUI();
+    this.applyStateToScene(true);
+    this.animate();
+
+    if (fromHash) {
+      this.showToast('נטען חדר מקישור משותף');
+    }
+  }
+
+  // =========================================================================
+  // Three.js Setup (Renderer, Lighting, Dual 2D/3D Cameras, OrbitControls)
+  // =========================================================================
+  initThree() {
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0xeef1f6);
+
+    const width = this.container.clientWidth || window.innerWidth;
+    const height = this.container.clientHeight || window.innerHeight;
+    const aspect = width / height;
+
+    // 3D Perspective Camera
+    this.perspCamera = new THREE.PerspectiveCamera(42, aspect, 0.1, 100);
+    this.perspCamera.position.set(4.5, 4.6, 5.2);
+
+    // 2D Top-Down Orthographic Camera
+    const frustum = 3.2;
+    this.orthoCamera = new THREE.OrthographicCamera(
+      -frustum * aspect,
+      frustum * aspect,
+      frustum,
+      -frustum,
+      0.1,
+      100
+    );
+    this.orthoCamera.position.set(0, 18, 0);
+    this.orthoCamera.up.set(0, 0, -1);
+    this.orthoCamera.lookAt(0, 0, 0);
+
+    this.camera = this.state.viewMode === '2d' ? this.orthoCamera : this.perspCamera;
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setSize(width, height);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
+    this.container.appendChild(this.renderer.domElement);
+
+    // Studio Lighting
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xdbe2ec, 0.85);
+    hemiLight.position.set(0, 10, 0);
+    this.scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfffaf0, 1.15);
+    dirLight.position.set(5.5, 9.5, 6.0);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.camera.near = 1;
+    dirLight.shadow.camera.far = 28;
+    const d = 8;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    dirLight.shadow.bias = -0.0005;
+    this.scene.add(dirLight);
+    this.dirLight = dirLight;
+
+    const fillLight = new THREE.DirectionalLight(0xe0ecff, 0.35);
+    fillLight.position.set(-6, 5, -5);
+    this.scene.add(fillLight);
+
+    // Controls for 3D
+    this.perspControls = new OrbitControls(this.perspCamera, this.renderer.domElement);
+    this.perspControls.enableDamping = true;
+    this.perspControls.dampingFactor = 0.08;
+    this.perspControls.maxPolarAngle = Math.PI / 2 - 0.04;
+    this.perspControls.minDistance = 1.6;
+    this.perspControls.maxDistance = 24;
+
+    // Controls for 2D (pan + zoom only, locked top-down)
+    this.orthoControls = new OrbitControls(this.orthoCamera, this.renderer.domElement);
+    this.orthoControls.enableRotate = false;
+    this.orthoControls.enableDamping = true;
+    this.orthoControls.dampingFactor = 0.1;
+    this.orthoControls.screenSpacePanning = true;
+    this.orthoControls.minZoom = 0.35;
+    this.orthoControls.maxZoom = 4.5;
+    this.orthoControls.mouseButtons = {
+      LEFT: THREE.MOUSE.PAN,
+      MIDDLE: THREE.MOUSE.DOLLY,
+      RIGHT: THREE.MOUSE.PAN,
+    };
+
+    this.controls = this.state.viewMode === '2d' ? this.orthoControls : this.perspControls;
+    this.perspControls.enabled = this.state.viewMode === '3d';
+    this.orthoControls.enabled = this.state.viewMode === '2d';
+
+    // Resize handling
+    window.addEventListener('resize', () => this.onResize());
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => this.onResize()).observe(this.container);
+    }
+
+    // Canvas pointer events
+    const dom = this.renderer.domElement;
+    dom.addEventListener('pointerdown', (e) => this.onPointerDown(e));
+    window.addEventListener('pointermove', (e) => this.onPointerMove(e));
+    window.addEventListener('pointerup', (e) => this.onPointerUp(e));
+  }
+
+  initSceneObjects() {
+    this.roomMesh = new RoomMesh();
+    this.scene.add(this.roomMesh.group);
+
+    this.floorGrid = new FloorGrid();
+    this.scene.add(this.floorGrid.group);
+
+    this.furnitureRoot = new THREE.Group();
+    this.furnitureRoot.name = 'FurnitureRoot';
+    this.scene.add(this.furnitureRoot);
+  }
+
+  onResize() {
+    const width = this.container.clientWidth || 1;
+    const height = this.container.clientHeight || 1;
+    const aspect = width / height;
+
+    this.perspCamera.aspect = aspect;
+    this.perspCamera.updateProjectionMatrix();
+
+    const frustum = this.getOrthoFrustumSize();
+    this.orthoCamera.left = -frustum * aspect;
+    this.orthoCamera.right = frustum * aspect;
+    this.orthoCamera.top = frustum;
+    this.orthoCamera.bottom = -frustum;
+    this.orthoCamera.updateProjectionMatrix();
+
+    this.renderer.setSize(width, height);
+  }
+
+  getOrthoFrustumSize() {
+    const maxDim = Math.max(this.state.room.width, this.state.room.length) / 100;
+    return Math.max(2.6, maxDim * 0.72);
+  }
+
+  resetCamera(mode = this.state.viewMode) {
+    const rw = this.state.room.width / 100;
+    const rl = this.state.room.length / 100;
+    const rh = this.state.room.height / 100;
+    const span = Math.max(rw, rl);
+
+    if (mode === '2d') {
+      const width = this.container.clientWidth || 1;
+      const height = this.container.clientHeight || 1;
+      const aspect = width / height;
+      const frustum = this.getOrthoFrustumSize();
+      this.orthoCamera.left = -frustum * aspect;
+      this.orthoCamera.right = frustum * aspect;
+      this.orthoCamera.top = frustum;
+      this.orthoCamera.bottom = -frustum;
+      this.orthoCamera.zoom = 1;
+      this.orthoCamera.position.set(0, 18, 0);
+      this.orthoCamera.up.set(0, 0, -1);
+      this.orthoCamera.lookAt(0, 0, 0);
+      this.orthoCamera.updateProjectionMatrix();
+      this.orthoControls.target.set(0, 0, 0);
+      this.orthoControls.update();
+    } else {
+      this.perspCamera.position.set(span * 0.95, Math.max(rh * 1.45, span * 0.95), span * 1.15);
+      this.perspControls.target.set(0, rh * 0.22, 0);
+      this.perspControls.update();
+    }
+  }
+
+  setViewMode(mode) {
+    this.state.viewMode = mode === '2d' ? '2d' : '3d';
+    const is2d = this.state.viewMode === '2d';
+
+    this.camera = is2d ? this.orthoCamera : this.perspCamera;
+    this.controls = is2d ? this.orthoControls : this.perspControls;
+    this.perspControls.enabled = !is2d;
+    this.orthoControls.enabled = is2d;
+    this.scene.background.setHex(is2d ? 0xf6f8fb : 0xeef1f6);
+
+    document.getElementById('btn-view-2d').classList.toggle('active', is2d);
+    document.getElementById('btn-view-3d').classList.toggle('active', !is2d);
+
+    this.resetCamera(this.state.viewMode);
+    this.persistAutosave();
+  }
+
+  // =========================================================================
+  // Apply State -> Three.js Scene + UI
+  // =========================================================================
+  applyStateToScene(resetCam = false) {
+    const { width, length, height } = this.state.room;
+    this.roomMesh.build(width, length, height);
+    const maxM = Math.max(width, length) / 100;
+    const shadowBound = Math.max(6, maxM * 1.1);
+    this.dirLight.shadow.camera.left = -shadowBound;
+    this.dirLight.shadow.camera.right = shadowBound;
+    this.dirLight.shadow.camera.top = shadowBound;
+    this.dirLight.shadow.camera.bottom = -shadowBound;
+    this.dirLight.shadow.camera.updateProjectionMatrix();
+
+    this.floorGrid.rebuild(width, length, this.state.grid.size, this.state.grid.visible);
+
+    for (const fObj of this.furnitureMap.values()) {
+      fObj.disposeChildren();
+      this.furnitureRoot.remove(fObj.group);
+    }
+    this.furnitureMap.clear();
+
+    for (const item of this.state.items) {
+      const fObj = new FurnitureObject(item);
+      this.furnitureMap.set(item.id, fObj);
+      this.furnitureRoot.add(fObj.group);
+    }
+
+    if (this.selectedId && !this.furnitureMap.has(this.selectedId)) {
+      this.selectedId = null;
+    }
+
+    this.setViewMode(this.state.viewMode);
+    if (resetCam) {
+      this.resetCamera(this.state.viewMode);
+    }
+
+    this.syncRoomAndGridUI();
+    this.updateCollisions();
+    this.renderFurnitureList();
+    this.syncInspector();
+    this.renderSnapshotsList();
+  }
+
+  // =========================================================================
+  // Pointer Interaction: Drag to Move, Click to Open/Close
+  // =========================================================================
+  updatePointerNDC(event) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  }
+
+  raycastFurniture() {
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hits = this.raycaster.intersectObjects(this.furnitureRoot.children, true);
+    for (const hit of hits) {
+      let obj = hit.object;
+      while (obj) {
+        if (obj.userData && obj.userData.furnitureId) {
+          return { id: obj.userData.furnitureId, point: hit.point };
+        }
+        obj = obj.parent;
+      }
+    }
+    return null;
+  }
+
+  raycastFloor() {
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const out = new THREE.Vector3();
+    return this.raycaster.ray.intersectPlane(this.floorPlane, out) ? out : null;
+  }
+
+  onPointerDown(event) {
+    if (event.button !== 0) return;
+    this.updatePointerNDC(event);
+
+    const hit = this.raycastFurniture();
+    if (!hit) {
+      if (this.selectedId) {
+        this.selectItem(null);
+      }
+      return;
+    }
+
+    const floorPt = this.raycastFloor();
+    if (!floorPt) return;
+
+    const item = this.state.items.find((i) => i.id === hit.id);
+    if (!item) return;
+
+    this.selectItem(item.id);
+    this.controls.enabled = false;
+    this.container.classList.add('dragging');
+
+    this.dragState = {
+      id: item.id,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      moved: false,
+      offsetX: item.x - floorPt.x * 100,
+      offsetZ: item.z - floorPt.z * 100,
+    };
+  }
+
+  onPointerMove(event) {
+    this.updatePointerNDC(event);
+
+    if (!this.dragState) {
+      const hit = this.raycastFurniture();
+      this.container.classList.toggle('hover-item', Boolean(hit));
+      return;
+    }
+
+    const distPx = Math.hypot(
+      event.clientX - this.dragState.startClientX,
+      event.clientY - this.dragState.startClientY
+    );
+    if (distPx > 5) {
+      this.dragState.moved = true;
+    }
+
+    if (!this.dragState.moved) return;
+
+    const floorPt = this.raycastFloor();
+    if (!floorPt) return;
+
+    const item = this.state.items.find((i) => i.id === this.dragState.id);
+    const fObj = this.furnitureMap.get(this.dragState.id);
+    if (!item || !fObj) return;
+
+    let nx = floorPt.x * 100 + this.dragState.offsetX;
+    let nz = floorPt.z * 100 + this.dragState.offsetZ;
+
+    if (this.state.grid.snap) {
+      const snapStep = Math.max(5, this.state.grid.size / 2);
+      nx = Math.round(nx / snapStep) * snapStep;
+      nz = Math.round(nz / snapStep) * snapStep;
+    } else {
+      nx = Math.round(nx);
+      nz = Math.round(nz);
+    }
+
+    item.x = nx;
+    item.z = nz;
+    const clamped = clampItemToRoom(item, this.state.room);
+    item.x = clamped.x;
+    item.z = clamped.z;
+
+    fObj.syncTransform();
+    this.updateCollisions();
+    this.syncInspectorPos();
+  }
+
+  onPointerUp() {
+    if (!this.dragState) return;
+    const { id, moved } = this.dragState;
+    this.dragState = null;
+
+    this.controls.enabled = true;
+    this.container.classList.remove('dragging');
+
+    if (!moved) {
+      const item = this.state.items.find((i) => i.id === id);
+      if (itemCanOpen(item)) {
+        this.toggleItemOpen(id);
+      }
+    } else {
+      this.persistAutosave();
+    }
+  }
+
+  // =========================================================================
+  // Item CRUD, Selection, Rotation, Open/Close, Collisions
+  // =========================================================================
+  selectItem(id) {
+    if (this.selectedId && this.furnitureMap.has(this.selectedId)) {
+      this.furnitureMap.get(this.selectedId).setSelected(false);
+    }
+    this.selectedId = id;
+    if (id && this.furnitureMap.has(id)) {
+      this.furnitureMap.get(id).setSelected(true);
+    }
+    this.renderFurnitureList();
+    this.syncInspector();
+  }
+
+  addFurnitureItem(config) {
+    const id = `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const offset = (this.state.items.length % 5) * 20 - 40;
+    const item = {
+      id,
+      type: config.type,
+      name: config.name,
+      width: config.width,
+      depth: config.depth,
+      height: config.height,
+      openingSize: config.openingSize || 0,
+      doorStyle: config.doorStyle || null,
+      color: config.color,
+      x: offset,
+      z: offset,
+      rotation: 0,
+      isOpen: false,
+    };
+    const clamped = clampItemToRoom(item, this.state.room);
+    item.x = clamped.x;
+    item.z = clamped.z;
+
+    this.state.items.push(item);
+    const fObj = new FurnitureObject(item);
+    this.furnitureMap.set(id, fObj);
+    this.furnitureRoot.add(fObj.group);
+
+    this.selectItem(id);
+    this.updateCollisions();
+    this.persistAutosave();
+    this.showToast(`נוסף "${item.name}" (${item.width}×${item.depth}×${item.height} ס״מ)`);
+  }
+
+  rotateSelected(deltaDeg) {
+    if (!this.selectedId) return;
+    const item = this.state.items.find((i) => i.id === this.selectedId);
+    const fObj = this.furnitureMap.get(this.selectedId);
+    if (!item || !fObj) return;
+
+    item.rotation = ((item.rotation || 0) + deltaDeg + 360) % 360;
+    const clamped = clampItemToRoom(item, this.state.room);
+    item.x = clamped.x;
+    item.z = clamped.z;
+
+    fObj.syncTransform();
+    this.updateCollisions();
+    this.syncInspectorPos();
+    this.persistAutosave();
+  }
+
+  toggleItemOpen(id) {
+    const item = this.state.items.find((i) => i.id === id);
+    const fObj = this.furnitureMap.get(id);
+    if (!item || !fObj || !itemCanOpen(item)) return;
+
+    item.isOpen = !item.isOpen;
+    fObj.updateHighlightState();
+    this.updateCollisions();
+    this.renderFurnitureList();
+    this.syncInspector();
+    this.persistAutosave();
+
+    let actionText = '';
+    if (item.type === 'cabinet') {
+      actionText = item.isOpen
+        ? `נפתחו דלתות "${item.name}" (פתיחה ${item.openingSize} ס״מ)`
+        : `נסגרו דלתות "${item.name}"`;
+    } else if (item.type === 'sofa-bed') {
+      actionText = item.isOpen
+        ? `נפתחה "${item.name}" (+${item.openingSize} ס״מ ← סה״כ ${item.depth + item.openingSize} ס״מ)`
+        : `קופלה "${item.name}" למצב ספה`;
+    } else {
+      actionText = item.isOpen
+        ? `נפתח "${item.name}" (+${item.openingSize} ס״מ)`
+        : `נסגר "${item.name}"`;
+    }
+    this.showToast(actionText);
+  }
+
+  duplicateSelected() {
+    if (!this.selectedId) return;
+    const src = this.state.items.find((i) => i.id === this.selectedId);
+    if (!src) return;
+    const copy = {
+      ...src,
+      id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: `${src.name} (2)`.slice(0, 36),
+      x: src.x + 30,
+      z: src.z + 30,
+      isOpen: false,
+    };
+    const clamped = clampItemToRoom(copy, this.state.room);
+    copy.x = clamped.x;
+    copy.z = clamped.z;
+
+    this.state.items.push(copy);
+    const fObj = new FurnitureObject(copy);
+    this.furnitureMap.set(copy.id, fObj);
+    this.furnitureRoot.add(fObj.group);
+
+    this.selectItem(copy.id);
+    this.updateCollisions();
+    this.persistAutosave();
+    this.showToast(`שוכפל "${src.name}"`);
+  }
+
+  deleteSelected() {
+    if (!this.selectedId) return;
+    const id = this.selectedId;
+    const idx = this.state.items.findIndex((i) => i.id === id);
+    if (idx === -1) return;
+    const removed = this.state.items.splice(idx, 1)[0];
+
+    const fObj = this.furnitureMap.get(id);
+    if (fObj) {
+      fObj.disposeChildren();
+      this.furnitureRoot.remove(fObj.group);
+      this.furnitureMap.delete(id);
+    }
+
+    this.selectedId = null;
+    this.updateCollisions();
+    this.renderFurnitureList();
+    this.syncInspector();
+    this.persistAutosave();
+    this.showToast(`הוסר "${removed.name}"`);
+  }
+
+  updateCollisions() {
+    const { collidingIds, messages } = detectCollisions(this.state.items, this.state.room);
+    this.collidingIds = collidingIds;
+
+    for (const [id, fObj] of this.furnitureMap.entries()) {
+      fObj.setColliding(collidingIds.has(id));
+    }
+
+    const pill = document.getElementById('status-pill');
+    const text = document.getElementById('status-text');
+    if (messages.length === 0) {
+      pill.classList.remove('status-warn');
+      pill.classList.add('status-ok');
+      text.textContent = 'סידור תקין';
+    } else {
+      pill.classList.remove('status-ok');
+      pill.classList.add('status-warn');
+      text.textContent =
+        messages.length === 1
+          ? messages[0]
+          : `${messages[0]} (+${messages.length - 1} נוספות)`;
+    }
+
+    this.renderFurnitureList();
+  }
+
+  // =========================================================================
+  // UI Wiring
+  // =========================================================================
+  initUI() {
+    // Sidebar collapse / expand
+    const sidebar = document.getElementById('sidebar');
+    const btnExpand = document.getElementById('btn-expand-sidebar');
+    document.getElementById('btn-collapse-sidebar').addEventListener('click', () => {
+      sidebar.classList.add('collapsed');
+      btnExpand.classList.remove('hidden');
+      setTimeout(() => this.onResize(), 230);
+    });
+    btnExpand.addEventListener('click', () => {
+      sidebar.classList.remove('collapsed');
+      btnExpand.classList.add('hidden');
+      setTimeout(() => this.onResize(), 230);
+    });
+
+    // Sidebar Tabs
+    document.querySelectorAll('.tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        document.querySelectorAll('.tab').forEach((t) => {
+          t.classList.toggle('active', t.dataset.tab === target);
+          t.setAttribute('aria-selected', String(t.dataset.tab === target));
+        });
+        document.querySelectorAll('.tab-panel').forEach((p) => {
+          p.classList.toggle('active', p.id === `tab-${target}`);
+        });
+      });
+    });
+
+    // Furniture Type Selector
+    document.querySelectorAll('.type-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        this.selectCreateType(card.dataset.type);
+      });
+    });
+    this.selectCreateType('desk');
+
+    // Auto-update opening helper text & Cabinet default opening swing
+    const addWidthEl = document.getElementById('add-width');
+    const addDepthEl = document.getElementById('add-depth');
+    const addOpeningEl = document.getElementById('add-opening');
+    const addDoorStyleEl = document.getElementById('add-door-style');
+
+    const updateOpeningHelper = () => {
+      const infoEl = document.getElementById('opening-total-info');
+      const openVal = Number(addOpeningEl.value) || 0;
+      const depthVal = Number(addDepthEl.value) || 0;
+      if (this.activeCreateType === 'cabinet') {
+        infoEl.textContent = `מרווח פתיחה קדמי: ${openVal} ס״מ (סה״כ אורך במצב פתוח: ${depthVal + openVal} ס״מ)`;
+      } else if (this.activeCreateType === 'sofa-bed') {
+        infoEl.textContent = `אורך מיטה פתוחה: ${depthVal} + ${openVal} = ${depthVal + openVal} ס״מ`;
+      } else if (this.activeCreateType === 'custom') {
+        infoEl.textContent =
+          openVal > 0
+            ? `לחיצה על הרהיט תפתח מגירה/חזית בעומק ${openVal} ס״מ (סה״כ ${depthVal + openVal} ס״מ)`
+            : `השאר 0 לרהיט קבוע ללא פתיחה, או הזן עומק פתיחה בס״מ`;
+      }
+    };
+
+    addWidthEl.addEventListener('input', () => {
+      if (this.activeCreateType === 'cabinet' && !this.openingManuallyEdited) {
+        const w = Number(addWidthEl.value) || 100;
+        const style = addDoorStyleEl.value;
+        addOpeningEl.value = style === 'double' ? Math.round(w / 2) : w;
+      }
+      updateOpeningHelper();
+    });
+    addDoorStyleEl.addEventListener('change', () => {
+      if (this.activeCreateType === 'cabinet') {
+        this.openingManuallyEdited = false;
+        const w = Number(addWidthEl.value) || 100;
+        addOpeningEl.value = addDoorStyleEl.value === 'double' ? Math.round(w / 2) : w;
+      }
+      updateOpeningHelper();
+    });
+    addDepthEl.addEventListener('input', updateOpeningHelper);
+    addOpeningEl.addEventListener('input', () => {
+      this.openingManuallyEdited = true;
+      updateOpeningHelper();
+    });
+
+    // Add Furniture Submit
+    document.getElementById('add-furniture-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const preset = FURNITURE_PRESETS[this.activeCreateType];
+      const name = document.getElementById('add-name').value.trim() || preset.defaultName;
+      const width = Math.max(20, Math.min(600, Number(addWidthEl.value) || preset.width));
+      const depth = Math.max(20, Math.min(600, Number(addDepthEl.value) || preset.depth));
+      const height = Math.max(20, Math.min(400, Number(document.getElementById('add-height').value) || preset.height));
+      let openingSize = 0;
+      if (preset.supportsOpening) {
+        const rawOpen = Number(addOpeningEl.value);
+        if (preset.optionalOpening) {
+          openingSize = Number.isFinite(rawOpen) ? Math.max(0, Math.min(250, rawOpen)) : 0;
+        } else {
+          openingSize = Math.max(15, Math.min(250, rawOpen || preset.openingSize));
+        }
+      }
+      const doorStyle = this.activeCreateType === 'cabinet' ? addDoorStyleEl.value : null;
+
+      this.addFurnitureItem({
+        type: this.activeCreateType,
+        name,
+        width,
+        depth,
+        height,
+        openingSize,
+        doorStyle,
+        color: this.activeCreateColor,
+      });
+    });
+
+    // Demo & Clear buttons
+    document.getElementById('btn-load-demo').addEventListener('click', () => {
+      this.state = createDefaultState();
+      this.selectedId = null;
+      this.applyStateToScene(true);
+      this.persistAutosave();
+      this.showToast('נטען חדר לדוגמה');
+    });
+
+    document.getElementById('btn-clear-room').addEventListener('click', () => {
+      this.state.items = [];
+      this.selectedId = null;
+      this.applyStateToScene(false);
+      this.persistAutosave();
+      this.showToast('כל הרהיטים הוסרו מהחדר');
+    });
+
+    // Room Dimensions live inputs
+    const onRoomDimChange = () => {
+      const w = Math.max(150, Math.min(1500, Number(document.getElementById('room-width').value) || 420));
+      const l = Math.max(150, Math.min(1500, Number(document.getElementById('room-length').value) || 360));
+      const h = Math.max(180, Math.min(500, Number(document.getElementById('room-height').value) || 260));
+      this.state.room = { width: w, length: l, height: h };
+      this.roomMesh.build(w, l, h);
+      this.floorGrid.rebuild(w, l, this.state.grid.size, this.state.grid.visible);
+
+      for (const item of this.state.items) {
+        const clamped = clampItemToRoom(item, this.state.room);
+        item.x = clamped.x;
+        item.z = clamped.z;
+        const fObj = this.furnitureMap.get(item.id);
+        if (fObj) fObj.syncTransform();
+      }
+
+      this.updateRoomSummary();
+      this.updateCollisions();
+      this.onResize();
+      this.persistAutosave();
+    };
+
+    ['room-width', 'room-length', 'room-height'].forEach((id) => {
+      document.getElementById(id).addEventListener('change', onRoomDimChange);
+      document.getElementById(id).addEventListener('input', onRoomDimChange);
+    });
+
+    document.getElementById('toggle-cutaway').addEventListener('change', (e) => {
+      this.state.cutawayWalls = e.target.checked;
+      this.persistAutosave();
+    });
+
+    document.getElementById('toggle-labels').addEventListener('change', (e) => {
+      this.state.showLabels = e.target.checked;
+      this.labelOverlay.classList.toggle('hidden', !this.state.showLabels);
+      this.persistAutosave();
+    });
+
+    // Synchronized Floor Grid Controls (Sidebar + Bottom Bar Scrollbar)
+    const setGridVisible = (vis) => {
+      this.state.grid.visible = vis;
+      this.floorGrid.setVisible(vis);
+      document.getElementById('toggle-grid').checked = vis;
+      document.getElementById('toggle-grid-quick').checked = vis;
+      this.persistAutosave();
+    };
+
+    const setGridSnap = (snap) => {
+      this.state.grid.snap = snap;
+      document.getElementById('toggle-snap').checked = snap;
+      document.getElementById('toggle-snap-quick').checked = snap;
+      this.persistAutosave();
+    };
+
+    const setGridSize = (sizeCm) => {
+      const clamped = Math.max(10, Math.min(100, Number(sizeCm) || 50));
+      this.state.grid.size = clamped;
+      document.getElementById('grid-scale-sidebar').value = clamped;
+      document.getElementById('grid-scale-quick').value = clamped;
+      document.getElementById('grid-size-label').textContent = `${clamped} ס״מ`;
+      document.getElementById('grid-size-quick').textContent = `${clamped} ס״מ`;
+      this.floorGrid.rebuild(this.state.room.width, this.state.room.length, clamped, this.state.grid.visible);
+      this.persistAutosave();
+    };
+
+    document.getElementById('toggle-grid').addEventListener('change', (e) => setGridVisible(e.target.checked));
+    document.getElementById('toggle-grid-quick').addEventListener('change', (e) => setGridVisible(e.target.checked));
+    document.getElementById('toggle-snap').addEventListener('change', (e) => setGridSnap(e.target.checked));
+    document.getElementById('toggle-snap-quick').addEventListener('change', (e) => setGridSnap(e.target.checked));
+    document.getElementById('grid-scale-sidebar').addEventListener('input', (e) => setGridSize(e.target.value));
+    document.getElementById('grid-scale-quick').addEventListener('input', (e) => setGridSize(e.target.value));
+
+    // Top Toolbar Controls
+    document.getElementById('btn-view-2d').addEventListener('click', () => this.setViewMode('2d'));
+    document.getElementById('btn-view-3d').addEventListener('click', () => this.setViewMode('3d'));
+    document.getElementById('btn-reset-camera').addEventListener('click', () => this.resetCamera());
+    document.getElementById('btn-quick-snapshot').addEventListener('click', () => {
+      const snap = saveSnapshot('', this.state);
+      this.renderSnapshotsList();
+      this.showToast(`נשמר מצב "${snap.name}"`);
+    });
+
+    // Inspector Controls
+    document.getElementById('btn-close-inspector').addEventListener('click', () => this.selectItem(null));
+    document.getElementById('btn-rotate-ccw').addEventListener('click', () => this.rotateSelected(90));
+    document.getElementById('btn-rotate-cw').addEventListener('click', () => this.rotateSelected(-90));
+    document.getElementById('btn-toggle-open').addEventListener('click', () => {
+      if (this.selectedId) this.toggleItemOpen(this.selectedId);
+    });
+    document.getElementById('btn-duplicate-item').addEventListener('click', () => this.duplicateSelected());
+    document.getElementById('btn-delete-item').addEventListener('click', () => this.deleteSelected());
+
+    // Live rename in Inspector
+    document.getElementById('insp-name-input').addEventListener('input', (e) => {
+      if (!this.selectedId) return;
+      const item = this.state.items.find((i) => i.id === this.selectedId);
+      if (!item) return;
+      item.name = e.target.value.trim() || FURNITURE_PRESETS[item.type].label;
+      this.renderFurnitureList();
+      this.updateCollisions();
+      this.persistAutosave();
+    });
+
+    const onInspectorDimEdit = () => {
+      if (!this.selectedId) return;
+      const item = this.state.items.find((i) => i.id === this.selectedId);
+      const fObj = this.furnitureMap.get(this.selectedId);
+      if (!item || !fObj) return;
+
+      item.width = Math.max(20, Math.min(600, Number(document.getElementById('insp-width').value) || item.width));
+      item.depth = Math.max(20, Math.min(600, Number(document.getElementById('insp-depth').value) || item.depth));
+      item.height = Math.max(20, Math.min(400, Number(document.getElementById('insp-height').value) || item.height));
+      if (item.type === 'cabinet' || item.type === 'sofa-bed' || item.type === 'custom') {
+        const rawOpen = Number(document.getElementById('insp-opening').value);
+        if (item.type === 'custom') {
+          item.openingSize = Number.isFinite(rawOpen) ? Math.max(0, Math.min(250, rawOpen)) : 0;
+          if (item.openingSize === 0) item.isOpen = false;
+        } else {
+          item.openingSize = Math.max(15, Math.min(250, rawOpen || item.openingSize));
+        }
+      }
+
+      const clamped = clampItemToRoom(item, this.state.room);
+      item.x = clamped.x;
+      item.z = clamped.z;
+      fObj.rebuildGeometry();
+      fObj.syncTransform();
+      this.updateCollisions();
+      this.syncInspector();
+      this.persistAutosave();
+    };
+
+    ['insp-width', 'insp-depth', 'insp-height', 'insp-opening'].forEach((id) => {
+      document.getElementById(id).addEventListener('change', onInspectorDimEdit);
+    });
+
+    // Snapshots Tab
+    document.getElementById('snapshot-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('snapshot-name');
+      const snap = saveSnapshot(input.value, this.state);
+      input.value = '';
+      this.renderSnapshotsList();
+      this.showToast(`נשמר מצב "${snap.name}"`);
+    });
+
+    document.getElementById('btn-export-json').addEventListener('click', () => {
+      const dateStr = new Date().toISOString().slice(0, 10);
+      downloadStateJson(this.state, `room-plan-${dateStr}.json`);
+      this.showToast('קובץ השמירה יוצא בהצלחה');
+    });
+
+    const importInput = document.getElementById('import-file-input');
+    document.getElementById('btn-import-json').addEventListener('click', () => importInput.click());
+    importInput.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = validateState(JSON.parse(text));
+        if (!parsed) throw new Error('Invalid snapshot');
+        this.state = parsed;
+        this.selectedId = null;
+        this.applyStateToScene(true);
+        this.persistAutosave();
+        this.showToast(`נטען הקובץ "${file.name}"`);
+      } catch {
+        this.showToast('לא ניתן לייבא את הקובץ — פורמט JSON לא תקין');
+      } finally {
+        importInput.value = '';
+      }
+    });
+
+    document.getElementById('btn-copy-link').addEventListener('click', async () => {
+      const hash = encodeStateToHash(this.state);
+      const url = `${window.location.origin}${window.location.pathname}${hash}`;
+      window.history.replaceState(null, '', hash);
+      try {
+        await navigator.clipboard.writeText(url);
+        this.showToast('הקישור לשיתוף הועתק ללוח!');
+      } catch {
+        this.showToast('הקישור עודכן בשורת הכתובת — ניתן להעתיק אותו');
+      }
+    });
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown', (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (e.key === 'r' || e.key === 'R' || e.key === 'ר') {
+        e.preventDefault();
+        this.rotateSelected(e.shiftKey ? 90 : -90);
+      } else if (e.key === 'v' || e.key === 'V' || e.key === 'ה') {
+        e.preventDefault();
+        this.setViewMode(this.state.viewMode === '2d' ? '3d' : '2d');
+      } else if (e.key === ' ' && this.selectedId) {
+        const item = this.state.items.find((i) => i.id === this.selectedId);
+        if (itemCanOpen(item)) {
+          e.preventDefault();
+          this.toggleItemOpen(this.selectedId);
+        }
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (this.selectedId) {
+          e.preventDefault();
+          this.deleteSelected();
+        }
+      } else if (e.key === 'Escape') {
+        this.selectItem(null);
+      }
+    });
+  }
+
+  selectCreateType(type) {
+    const preset = FURNITURE_PRESETS[type];
+    if (!preset) return;
+    this.activeCreateType = type;
+    this.activeCreateColor = preset.defaultColor;
+    this.openingManuallyEdited = false;
+
+    document.querySelectorAll('.type-card').forEach((c) => {
+      c.classList.toggle('active', c.dataset.type === type);
+    });
+
+    const nameInput = document.getElementById('add-name');
+    nameInput.value = preset.defaultName;
+    if (type === 'custom') {
+      nameInput.focus();
+      nameInput.select();
+    }
+
+    document.getElementById('add-width').value = preset.width;
+    document.getElementById('add-depth').value = preset.depth;
+    document.getElementById('add-height').value = preset.height;
+
+    const openingBox = document.getElementById('opening-settings');
+    const doorStyleWrap = document.getElementById('door-style-wrap');
+    const openingInput = document.getElementById('add-opening');
+
+    if (preset.supportsOpening) {
+      openingBox.classList.remove('hidden');
+      document.getElementById('opening-label').textContent = preset.openingTitle;
+      document.getElementById('add-opening-field-label').innerHTML = `${preset.openingFieldLabel} <span class="unit">ס״מ</span>`;
+      openingInput.value = preset.openingSize;
+      openingInput.min = preset.optionalOpening ? '0' : '15';
+      doorStyleWrap.classList.toggle('hidden', type !== 'cabinet');
+
+      if (type === 'cabinet') {
+        document.getElementById('add-door-style').value = preset.doorStyle;
+        document.getElementById('opening-total-info').textContent =
+          `מרווח פתיחה קדמי: ${preset.openingSize} ס״מ (סה״כ אורך במצב פתוח: ${preset.depth + preset.openingSize} ס״מ)`;
+      } else if (type === 'sofa-bed') {
+        document.getElementById('opening-total-info').textContent =
+          `אורך מיטה פתוחה: ${preset.depth} + ${preset.openingSize} = ${preset.depth + preset.openingSize} ס״מ`;
+      } else {
+        document.getElementById('opening-total-info').textContent =
+          `השאר 0 לרהיט קבוע ללא פתיחה, או הזן עומק פתיחה בס״מ`;
+      }
+    } else {
+      openingBox.classList.add('hidden');
+    }
+
+    // Color swatches
+    const swatchContainer = document.getElementById('add-color-swatches');
+    swatchContainer.innerHTML = '';
+    for (const color of preset.colors) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `swatch ${color === this.activeCreateColor ? 'active' : ''}`;
+      btn.style.backgroundColor = color;
+      btn.title = color;
+      btn.addEventListener('click', () => {
+        this.activeCreateColor = color;
+        swatchContainer.querySelectorAll('.swatch').forEach((s) => s.classList.remove('active'));
+        btn.classList.add('active');
+      });
+      swatchContainer.appendChild(btn);
+    }
+  }
+
+  syncRoomAndGridUI() {
+    document.getElementById('room-width').value = this.state.room.width;
+    document.getElementById('room-length').value = this.state.room.length;
+    document.getElementById('room-height').value = this.state.room.height;
+    document.getElementById('toggle-cutaway').checked = this.state.cutawayWalls;
+    document.getElementById('toggle-labels').checked = this.state.showLabels;
+    this.labelOverlay.classList.toggle('hidden', !this.state.showLabels);
+
+    document.getElementById('toggle-grid').checked = this.state.grid.visible;
+    document.getElementById('toggle-grid-quick').checked = this.state.grid.visible;
+    document.getElementById('toggle-snap').checked = this.state.grid.snap;
+    document.getElementById('toggle-snap-quick').checked = this.state.grid.snap;
+    document.getElementById('grid-scale-sidebar').value = this.state.grid.size;
+    document.getElementById('grid-scale-quick').value = this.state.grid.size;
+    document.getElementById('grid-size-label').textContent = `${this.state.grid.size} ס״מ`;
+    document.getElementById('grid-size-quick').textContent = `${this.state.grid.size} ס״מ`;
+
+    this.updateRoomSummary();
+  }
+
+  updateRoomSummary() {
+    const { width, length, height } = this.state.room;
+    const area = ((width / 100) * (length / 100)).toFixed(1);
+    document.getElementById('room-summary').textContent =
+      `רוחב ${(width / 100).toFixed(2)} מ׳ × אורך ${(length / 100).toFixed(2)} מ׳ × גובה ${(height / 100).toFixed(2)} מ׳ • ${area} מ״ר`;
+  }
+
+  renderFurnitureList() {
+    const listEl = document.getElementById('furniture-list');
+    document.getElementById('item-count').textContent = String(this.state.items.length);
+
+    if (this.state.items.length === 0) {
+      listEl.innerHTML = `<div class="empty-state">אין עדיין רהיטים בחדר.<br/>בחר רהיט למעלה ולחץ על ״הוסף לחדר״.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = '';
+    for (const item of this.state.items) {
+      const row = document.createElement('div');
+      row.className = 'item-row';
+      if (item.id === this.selectedId) row.classList.add('selected');
+      if (this.collidingIds.has(item.id)) row.classList.add('colliding');
+
+      const openTag =
+        item.isOpen && itemCanOpen(item)
+          ? `<span class="item-badge-open">פתוח</span>`
+          : '';
+
+      row.innerHTML = `
+        <div class="item-row-left">
+          <span class="item-color-dot" style="background:${item.color}"></span>
+          <div class="item-meta">
+            <div class="item-name">${this.escapeHtml(item.name)}</div>
+            <div class="item-dims">${item.width}×${item.depth}×${item.height} ס״מ${item.openingSize ? ` • פתיחה ${item.openingSize}+` : ''}</div>
+          </div>
+        </div>
+        ${openTag}
+      `;
+      row.addEventListener('click', () => this.selectItem(item.id));
+      listEl.appendChild(row);
+    }
+  }
+
+  syncInspector() {
+    const insp = document.getElementById('inspector');
+    const item = this.state.items.find((i) => i.id === this.selectedId);
+    if (!item) {
+      insp.classList.add('hidden');
+      return;
+    }
+
+    insp.classList.remove('hidden');
+    const preset = FURNITURE_PRESETS[item.type] || FURNITURE_PRESETS.custom;
+    document.getElementById('insp-type').textContent = preset.label;
+    const nameInput = document.getElementById('insp-name-input');
+    if (document.activeElement !== nameInput) {
+      nameInput.value = item.name;
+    }
+    document.getElementById('insp-width').value = item.width;
+    document.getElementById('insp-depth').value = item.depth;
+    document.getElementById('insp-height').value = item.height;
+
+    const btnOpen = document.getElementById('btn-toggle-open');
+    const openingWrap = document.getElementById('insp-opening-wrap');
+    const openingInput = document.getElementById('insp-opening');
+
+    if (itemCanOpen(item)) {
+      btnOpen.classList.remove('hidden');
+      if (item.type === 'cabinet') {
+        btnOpen.textContent = item.isOpen ? 'סגור דלתות' : 'פתח דלתות';
+      } else if (item.type === 'sofa-bed') {
+        btnOpen.textContent = item.isOpen ? 'קפל לספה' : 'פתח למיטה';
+      } else {
+        btnOpen.textContent = item.isOpen ? 'סגור' : 'פתח';
+      }
+    } else {
+      btnOpen.classList.add('hidden');
+    }
+
+    if (preset.supportsOpening) {
+      openingWrap.classList.remove('hidden');
+      document.getElementById('insp-opening-label').textContent = `${preset.openingFieldLabel} (ס״מ)`;
+      openingInput.min = preset.optionalOpening ? '0' : '15';
+      openingInput.value = item.openingSize || 0;
+    } else {
+      openingWrap.classList.add('hidden');
+    }
+
+    this.syncInspectorPos();
+  }
+
+  syncInspectorPos() {
+    const item = this.state.items.find((i) => i.id === this.selectedId);
+    if (!item) return;
+    const fromLeft = Math.round(item.x + this.state.room.width / 2);
+    const fromTop = Math.round(item.z + this.state.room.length / 2);
+    document.getElementById('insp-pos').textContent = `מיקום: X ${fromLeft} ס״מ, Z ${fromTop} ס״מ • ${item.rotation}°`;
+  }
+
+  renderSnapshotsList() {
+    const listEl = document.getElementById('snapshot-list');
+    const snaps = listSnapshots();
+
+    if (snaps.length === 0) {
+      listEl.innerHTML = `<div class="empty-state">אין עדיין מצבים שמורים.<br/>שמור את הסידור הנוכחי למעלה כדי לטעון אותו בכל עת.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = '';
+    for (const snap of snaps) {
+      const card = document.createElement('div');
+      card.className = 'snapshot-card';
+      const dateLabel = new Date(snap.createdAt).toLocaleString('he-IL', {
+        day: '2-digit',
+        month: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const r = snap.state?.room;
+      const count = snap.state?.items?.length ?? 0;
+
+      card.innerHTML = `
+        <div class="snapshot-card-top">
+          <div>
+            <div class="snapshot-title">${this.escapeHtml(snap.name)}</div>
+            <div class="snapshot-info">${r ? `${r.width}×${r.length} ס״מ` : ''} • ${count} רהיטים • ${dateLabel}</div>
+          </div>
+        </div>
+        <div class="snapshot-actions">
+          <button class="btn-primary btn-sm" data-action="load" style="flex:1">טען מצב</button>
+          <button class="btn-danger btn-sm" data-action="delete">מחק</button>
+        </div>
+      `;
+
+      card.querySelector('[data-action="load"]').addEventListener('click', () => {
+        const validated = validateState(snap.state);
+        if (!validated) return;
+        this.state = validated;
+        this.selectedId = null;
+        this.applyStateToScene(true);
+        this.persistAutosave();
+        this.showToast(`נטען המצב "${snap.name}"`);
+      });
+
+      card.querySelector('[data-action="delete"]').addEventListener('click', () => {
+        deleteSnapshot(snap.id);
+        this.renderSnapshotsList();
+        this.showToast(`נמחק המצב "${snap.name}"`);
+      });
+
+      listEl.appendChild(card);
+    }
+  }
+
+  // =========================================================================
+  // Projected 2D / 3D Labels (Furniture & Room Dimensions)
+  // =========================================================================
+  updateLabels() {
+    if (!this.state.showLabels) return;
+
+    const width = this.container.clientWidth;
+    const height = this.container.clientHeight;
+    if (!width || !height) return;
+
+    const neededIds = new Set();
+    const projectToScreen = (worldVec) => {
+      const v = worldVec.clone().project(this.camera);
+      if (v.z > 1) return null;
+      return {
+        x: (v.x * 0.5 + 0.5) * width,
+        y: (-v.y * 0.5 + 0.5) * height,
+      };
+    };
+
+    const upsertLabel = (key, className, html, pos) => {
+      neededIds.add(key);
+      let el = this.labelOverlay.querySelector(`[data-label-key="${key}"]`);
+      if (!el) {
+        el = document.createElement('div');
+        el.dataset.labelKey = key;
+        this.labelOverlay.appendChild(el);
+      }
+      el.className = className;
+      if (el.innerHTML !== html) el.innerHTML = html;
+      el.style.left = `${pos.x}px`;
+      el.style.top = `${pos.y}px`;
+      el.style.display = 'flex';
+    };
+
+    // Room outer dimension badges
+    const rw = this.state.room.width / 100;
+    const rl = this.state.room.length / 100;
+    const widthPos = projectToScreen(new THREE.Vector3(0, 0.05, -rl / 2 - 0.34));
+    if (widthPos) {
+      upsertLabel('room-w', 'room-dim-label', `רוחב: ${this.state.room.width} ס״מ`, widthPos);
+    }
+    const lenPos = projectToScreen(new THREE.Vector3(-rw / 2 - 0.42, 0.05, 0));
+    if (lenPos) {
+      upsertLabel('room-l', 'room-dim-label', `אורך: ${this.state.room.length} ס״מ`, lenPos);
+    }
+
+    // Furniture labels
+    for (const item of this.state.items) {
+      const y = this.state.viewMode === '2d' ? item.height / 100 + 0.15 : item.height / 100 + 0.24;
+      const pos = projectToScreen(new THREE.Vector3(item.x / 100, y, item.z / 100));
+      if (!pos) continue;
+
+      const isSelected = item.id === this.selectedId;
+      const isColliding = this.collidingIds.has(item.id);
+      let cls = 'scene-label';
+      if (isSelected) cls += ' selected';
+      if (isColliding) cls += ' colliding';
+
+      const sub =
+        item.isOpen && itemCanOpen(item)
+          ? `${item.width}×${item.depth + item.openingSize} ס״מ (פתוח)`
+          : `${item.width}×${item.depth} ס״מ`;
+
+      const html = `<span>${this.escapeHtml(item.name)}</span><span class="scene-label-sub">${sub}</span>`;
+      upsertLabel(`item-${item.id}`, cls, html, pos);
+    }
+
+    // Clean up stale labels
+    for (const child of Array.from(this.labelOverlay.children)) {
+      if (!neededIds.has(child.dataset.labelKey)) {
+        child.remove();
+      }
+    }
+  }
+
+  // =========================================================================
+  // Helpers & Render Loop
+  // =========================================================================
+  persistAutosave() {
+    saveAutosave(this.state);
+  }
+
+  showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => {
+      el.classList.add('hidden');
+    }, 2800);
+  }
+
+  escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  animate() {
+    requestAnimationFrame(() => this.animate());
+    const dt = Math.min(0.05, this.clock.getDelta());
+
+    for (const fObj of this.furnitureMap.values()) {
+      fObj.update(dt);
+    }
+
+    this.controls.update();
+    this.roomMesh.updateVisibility(this.camera, this.state.viewMode, this.state.cutawayWalls);
+    this.renderer.render(this.scene, this.camera);
+    this.updateLabels();
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  window.roomPlanner = new RoomPlannerApp();
+});
