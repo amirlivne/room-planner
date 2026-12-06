@@ -123,11 +123,13 @@ export class RoomMesh {
     this.doorControllers = new Map();
     this.windowControllers = new Map();
     this.acControllers = new Map();
+    this.airFilterControllers = new Map();
+    this.electricalControllers = new Map();
     this.dimensions = { width: 4.2, length: 3.6, height: 2.6 };
     this.wallThickness = 0.12;
   }
 
-  build(widthCm, lengthCm, heightCm, doors = [], windows = [], acs = []) {
+  build(widthCm, lengthCm, heightCm, doors = [], windows = [], acs = [], airFilters = [], electricals = []) {
     const prevProgress = new Map();
     for (const [id, ctrl] of this.doorControllers.entries()) {
       prevProgress.set(id, ctrl.openProgress);
@@ -135,6 +137,8 @@ export class RoomMesh {
     this.doorControllers.clear();
     this.windowControllers.clear();
     this.acControllers.clear();
+    this.airFilterControllers.clear();
+    this.electricalControllers.clear();
 
     while (this.group.children.length > 0) {
       const child = this.group.children.pop();
@@ -208,6 +212,12 @@ export class RoomMesh {
     const acsByWall = { north: [], south: [], west: [], east: [] };
     for (const ac of acs) if (acsByWall[ac.wall]) acsByWall[ac.wall].push(ac);
 
+    const afsByWall = { north: [], south: [], west: [], east: [] };
+    for (const af of airFilters) if (afsByWall[af.wall]) afsByWall[af.wall].push(af);
+
+    const elecsByWall = { north: [], south: [], west: [], east: [] };
+    for (const el of electricals) if (elecsByWall[el.wall]) elecsByWall[el.wall].push(el);
+
     this.walls = {};
     for (const wallId of ['north', 'south', 'west', 'east']) {
       this.walls[wallId] = this.buildWallWithFixtures(
@@ -218,12 +228,25 @@ export class RoomMesh {
         doorsByWall[wallId],
         windowsByWall[wallId],
         acsByWall[wallId],
+        afsByWall[wallId],
+        elecsByWall[wallId],
         prevProgress
       );
     }
   }
 
-  buildWallWithFixtures(wallId, roomW, roomL, h, wallDoors, wallWindows, wallAcs, prevProgress) {
+  buildWallWithFixtures(
+    wallId,
+    roomW,
+    roomL,
+    h,
+    wallDoors,
+    wallWindows,
+    wallAcs,
+    wallAirFilters,
+    wallElectricals,
+    prevProgress
+  ) {
     const t = this.wallThickness;
     const tf = getWallTransform(wallId, roomW, roomL, t);
     const wallLen = tf.wallLenM;
@@ -366,9 +389,15 @@ export class RoomMesh {
       addSolidSegment(cursor, wallLen);
     }
 
-    // Build wall-mounted ACs on this wall (mounted flush on interior face, independent of cutouts!)
+    // Build wall-mounted ACs, Air Filters, and Electrical Switches/Outlets on this wall
     for (const ac of wallAcs) {
       this.buildACAssembly(ac, wallLen, h, fullGroup, floorAlwaysGroup);
+    }
+    for (const af of wallAirFilters) {
+      this.buildAirFilterAssembly(af, wallLen, fullGroup, floorAlwaysGroup);
+    }
+    for (const el of wallElectricals) {
+      this.buildElectricalAssembly(el, wallLen, h, fullGroup, floorAlwaysGroup);
     }
 
     curbGroup.visible = false;
@@ -705,6 +734,224 @@ export class RoomMesh {
     });
   }
 
+  // =========================================================================
+  // Wall-Mounted Air Filtration Unit (AC-like look, NO size limits in any dimension!)
+  // =========================================================================
+  buildAirFilterAssembly(af, wallLen, fullGroup, floorAlwaysGroup) {
+    const t = this.wallThickness;
+    // Unrestricted size in every dimension (only ensure strictly positive > 1 cm)
+    const fw = Math.max(0.01, (Number(af.width) || 50) / 100);
+    const fh = Math.max(0.01, (Number(af.height) || 36) / 100);
+    const fd = Math.max(0.01, (Number(af.depth) || 24) / 100);
+    const offsetM = Math.max(0, (Number(af.offset) || 0) / 100);
+    const mountY = Math.max(0, (Number(af.mountHeight ?? 210)) / 100);
+
+    const centerX = -wallLen / 2 + offsetM + fw / 2;
+    const centerY = mountY + fh / 2;
+    const centerZ = t / 2 + fd / 2;
+
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0xf1f5f9,
+      roughness: 0.38,
+      metalness: 0.14,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      roughness: 0.45,
+      metalness: 0.25,
+    });
+    const grilleMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.65,
+      metalness: 0.2,
+    });
+    const ledMat = new THREE.MeshBasicMaterial({ color: 0x06b6d4 });
+
+    const afGroup = new THREE.Group();
+
+    // Main wall-mounted filtration casing
+    const body = new THREE.Mesh(new THREE.BoxGeometry(fw, fh, fd), bodyMat);
+    body.position.set(centerX, centerY, centerZ);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    afGroup.add(body);
+
+    // Front recessed intake filter panel with horizontal louver ribs
+    const frontInsetW = Math.max(0.01, fw * 0.78);
+    const frontInsetH = Math.max(0.01, fh * 0.48);
+    const intakePlate = new THREE.Mesh(new THREE.BoxGeometry(frontInsetW, frontInsetH, 0.012), grilleMat);
+    intakePlate.position.set(centerX, centerY - fh * 0.06, centerZ + fd / 2 + 0.002);
+    afGroup.add(intakePlate);
+
+    // Clean horizontal filter bars across intake
+    const ribCount = 3;
+    for (let i = 0; i < ribCount; i++) {
+      const frac = (i + 1) / (ribCount + 1) - 0.5;
+      const rib = new THREE.Mesh(
+        new THREE.BoxGeometry(frontInsetW + 0.006, Math.max(0.008, fh * 0.035), 0.018),
+        trimMat
+      );
+      rib.position.set(centerX, centerY - fh * 0.06 + frac * frontInsetH, centerZ + fd / 2 + 0.005);
+      afGroup.add(rib);
+    }
+
+    // Upper control bar + cyan status indicator
+    const topStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.max(0.01, fw * 0.88), Math.max(0.01, fh * 0.08), 0.01),
+      trimMat
+    );
+    topStrip.position.set(centerX, centerY + fh * 0.34, centerZ + fd / 2 + 0.004);
+    afGroup.add(topStrip);
+
+    const led = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.min(0.03, fw * 0.12), Math.min(0.018, fh * 0.08), 0.012),
+      ledMat
+    );
+    led.position.set(centerX + fw * 0.34, centerY + fh * 0.34, centerZ + fd / 2 + 0.007);
+    afGroup.add(led);
+
+    // Top cylindrical air duct collar hint (classic wall-mounted air filtration unit look!)
+    const collarR = Math.min(fw * 0.18, fd * 0.32, 0.08);
+    if (collarR >= 0.015) {
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(collarR, collarR, 0.03, 16), trimMat);
+      collar.position.set(centerX - fw * 0.22, mountY + fh + 0.015, centerZ);
+      afGroup.add(collar);
+    }
+
+    afGroup.traverse((obj) => {
+      obj.userData.airFilterId = af.id;
+    });
+    fullGroup.add(afGroup);
+
+    // 2D / cutaway plan outline
+    const markerGroup = new THREE.Group();
+    const afLineGeo = new THREE.EdgesGeometry(new THREE.PlaneGeometry(fw, fd));
+    const afLineMat = new THREE.LineBasicMaterial({ color: 0x0891b2, transparent: true, opacity: 0.72 });
+    const afPlanRect = new THREE.LineSegments(afLineGeo, afLineMat);
+    afPlanRect.rotation.x = -Math.PI / 2;
+    afPlanRect.position.set(centerX, 0.017, centerZ);
+    markerGroup.add(afPlanRect);
+    markerGroup.traverse((obj) => {
+      obj.userData.airFilterId = af.id;
+    });
+    floorAlwaysGroup.add(markerGroup);
+
+    this.airFilterControllers.set(af.id, {
+      af,
+      bodyMat,
+      afLineMat,
+    });
+  }
+
+  // =========================================================================
+  // Electrical Fixtures: Light Switch (מתג) & Israeli Power Outlet (שקע חשמל)
+  // =========================================================================
+  buildElectricalAssembly(elec, wallLen, roomH, fullGroup, floorAlwaysGroup) {
+    const t = this.wallThickness;
+    const isSwitch = elec.kind === 'switch';
+    const ew = Math.max(0.04, Math.min(0.6, (elec.width || 10) / 100));
+    const eh = Math.max(0.04, Math.min(0.6, (elec.height || 10) / 100));
+    const ed = 0.018;
+    const offsetM = Math.max(0, Math.min(Math.max(0, wallLen - ew), (elec.offset || 0) / 100));
+    const mountY = Math.max(0.05, Math.min(Math.max(0.1, roomH - eh - 0.02), (elec.mountHeight ?? (isSwitch ? 110 : 40)) / 100));
+
+    const centerX = -wallLen / 2 + offsetM + ew / 2;
+    const centerY = mountY + eh / 2;
+    const centerZ = t / 2 + ed / 2;
+
+    const borderMat = new THREE.MeshStandardMaterial({
+      color: isSwitch ? 0xd97706 : 0xea580c,
+      roughness: 0.45,
+      metalness: 0.1,
+    });
+    const plateMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.35,
+      metalness: 0.04,
+    });
+    const detailDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.5,
+    });
+    const socketWellMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.55,
+    });
+
+    const elGroup = new THREE.Group();
+
+    // High-contrast colored outer trim frame so switches & outlets pop clearly on white walls
+    const backFrame = new THREE.Mesh(new THREE.BoxGeometry(ew + 0.014, eh + 0.014, ed * 0.65), borderMat);
+    backFrame.position.set(centerX, centerY, t / 2 + ed * 0.32);
+    elGroup.add(backFrame);
+
+    // White inner faceplate
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(ew, eh, ed), plateMat);
+    plate.position.set(centerX, centerY, centerZ);
+    plate.castShadow = true;
+    elGroup.add(plate);
+
+    if (isSwitch) {
+      // Angled light switch rocker paddle
+      const rocker = new THREE.Mesh(
+        new THREE.BoxGeometry(ew * 0.48, eh * 0.62, 0.012),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 })
+      );
+      rocker.position.set(centerX, centerY, centerZ + ed / 2 + 0.004);
+      rocker.rotation.x = -0.18;
+      elGroup.add(rocker);
+
+      // Small amber indicator stripe on switch
+      const glow = new THREE.Mesh(
+        new THREE.BoxGeometry(ew * 0.24, Math.max(0.008, eh * 0.08), 0.006),
+        new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+      );
+      glow.position.set(centerX, centerY + eh * 0.18, centerZ + ed / 2 + 0.01);
+      elGroup.add(glow);
+    } else {
+      // Recessed circular socket cavity + 3 Israeli Type-H pin holes
+      const radius = Math.min(ew, eh) * 0.34;
+      const well = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.008, 18), socketWellMat);
+      well.rotation.x = Math.PI / 2;
+      well.position.set(centerX, centerY, centerZ + ed / 2 + 0.001);
+      elGroup.add(well);
+
+      const pinR = Math.max(0.005, radius * 0.16);
+      const pinGeo = new THREE.CylinderGeometry(pinR, pinR, 0.01, 10);
+      const pinCoords = [
+        [-radius * 0.42, radius * 0.22], // top-left
+        [radius * 0.42, radius * 0.22],  // top-right
+        [0, -radius * 0.44],             // bottom ground
+      ];
+      for (const [px, py] of pinCoords) {
+        const pin = new THREE.Mesh(pinGeo, detailDarkMat);
+        pin.rotation.x = Math.PI / 2;
+        pin.position.set(centerX + px, centerY + py, centerZ + ed / 2 + 0.003);
+        elGroup.add(pin);
+      }
+    }
+
+    elGroup.traverse((obj) => {
+      obj.userData.electricalId = elec.id;
+    });
+    fullGroup.add(elGroup);
+
+    // 2D / cutaway wall-edge indicator bar so switches & outlets are visible in top-down plan too
+    const markerColor = isSwitch ? 0xd97706 : 0xea580c;
+    const markerMat = new THREE.MeshBasicMaterial({ color: markerColor });
+    const markerMesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.08, ew), 0.022, 0.045), markerMat);
+    markerMesh.position.set(centerX, 0.02, t / 2 + 0.025);
+    markerMesh.userData.electricalId = elec.id;
+    floorAlwaysGroup.add(markerMesh);
+
+    this.electricalControllers.set(elec.id, {
+      elec,
+      borderMat,
+      markerMat,
+      defaultColor: markerColor,
+    });
+  }
+
   applyDoorAngle(ctrl, p) {
     const t = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
     const maxAngle = (90 * Math.PI) / 180;
@@ -754,6 +1001,21 @@ export class RoomMesh {
     ctrl.acLineMat.color.setHex(selected ? 0x2563eb : 0x0284c7);
   }
 
+  setAirFilterSelected(afId, selected) {
+    const ctrl = this.airFilterControllers.get(afId);
+    if (!ctrl) return;
+    ctrl.bodyMat.color.setHex(selected ? 0xcffafe : 0xf1f5f9);
+    ctrl.afLineMat.color.setHex(selected ? 0x2563eb : 0x0891b2);
+  }
+
+  setElectricalSelected(elId, selected) {
+    const ctrl = this.electricalControllers.get(elId);
+    if (!ctrl) return;
+    const col = selected ? 0x2563eb : ctrl.defaultColor;
+    ctrl.borderMat.color.setHex(col);
+    ctrl.markerMat.color.setHex(col);
+  }
+
   updateDoors(dt) {
     for (const ctrl of this.doorControllers.values()) {
       const target = ctrl.door.isOpen ? 1 : 0;
@@ -791,6 +1053,17 @@ export class RoomMesh {
   getACWorldCenter(ac) {
     const y = ((ac.mountHeight ?? 220) + (ac.height || 26) / 2) / 100;
     return this.getFixtureWorldCenter(ac.wall, ac.offset, ac.width, y, 0.22);
+  }
+
+  getAirFilterWorldCenter(af) {
+    const y = ((af.mountHeight ?? 210) + (af.height || 36) / 2) / 100;
+    const dM = Math.max(0.12, (af.depth || 24) / 100);
+    return this.getFixtureWorldCenter(af.wall, af.offset, af.width, y, dM * 0.75 + 0.08);
+  }
+
+  getElectricalWorldCenter(elec) {
+    const y = ((elec.mountHeight ?? (elec.kind === 'switch' ? 110 : 40)) + (elec.height || 10) / 2) / 100;
+    return this.getFixtureWorldCenter(elec.wall, elec.offset, elec.width, y, 0.08);
   }
 
   updateVisibility(camera, viewMode, cutawayEnabled) {

@@ -1,4 +1,10 @@
-import { createDefaultDoors, createDefaultWindows, createDefaultACs } from './config.js';
+import {
+  createDefaultDoors,
+  createDefaultWindows,
+  createDefaultACs,
+  createDefaultAirFilters,
+  createDefaultElectricals,
+} from './config.js';
 
 const AUTOSAVE_KEY = 'room_planner_autosave_v1';
 const SNAPSHOTS_KEY = 'room_planner_snapshots_v1';
@@ -15,9 +21,11 @@ export function validateState(raw) {
   const hasExplicitDoors = Array.isArray(raw.doors) && (raw.doors.length > 0 || ver >= 2);
   const hasExplicitWindows = Array.isArray(raw.windows) && (raw.windows.length > 0 || ver >= 3);
   const hasExplicitACs = Array.isArray(raw.acs) && (raw.acs.length > 0 || ver >= 3);
+  const hasExplicitAirFilters = Array.isArray(raw.airFilters) && (raw.airFilters.length > 0 || ver >= 4);
+  const hasExplicitElectricals = Array.isArray(raw.electricals) && (raw.electricals.length > 0 || ver >= 4);
 
   return {
-    version: 3,
+    version: 4,
     room: {
       width: Math.max(150, Math.min(1500, Number(raw.room.width) || 420)),
       length: Math.max(150, Math.min(1500, Number(raw.room.length) || 360)),
@@ -74,6 +82,34 @@ export function validateState(raw) {
             offset: Math.max(0, Number(a.offset) || 0),
           }))
       : createDefaultACs(),
+    airFilters: hasExplicitAirFilters
+      ? raw.airFilters
+          .filter((f) => f && ['north', 'south', 'west', 'east'].includes(f.wall))
+          .map((f, idx) => ({
+            id: String(f.id || `af-${Date.now()}-${idx}`),
+            name: String(f.name || 'יחידת סינון אוויר').slice(0, 36),
+            wall: f.wall,
+            width: Math.max(1, Number(f.width) || 50),
+            height: Math.max(1, Number(f.height) || 36),
+            depth: Math.max(1, Number(f.depth) || 24),
+            mountHeight: Math.max(0, Number(f.mountHeight ?? 210)),
+            offset: Math.max(0, Number(f.offset) || 0),
+          }))
+      : createDefaultAirFilters(),
+    electricals: hasExplicitElectricals
+      ? raw.electricals
+          .filter((e) => e && ['north', 'south', 'west', 'east'].includes(e.wall))
+          .map((e, idx) => ({
+            id: String(e.id || `elec-${Date.now()}-${idx}`),
+            kind: e.kind === 'switch' ? 'switch' : 'outlet',
+            name: String(e.name || (e.kind === 'switch' ? 'מתג תאורה' : 'שקע חשמל')).slice(0, 36),
+            wall: e.wall,
+            width: Math.max(4, Math.min(60, Number(e.width) || 10)),
+            height: Math.max(4, Math.min(60, Number(e.height) || 10)),
+            mountHeight: Math.max(5, Math.min(450, Number(e.mountHeight ?? (e.kind === 'switch' ? 110 : 40)))),
+            offset: Math.max(0, Number(e.offset) || 0),
+          }))
+      : createDefaultElectricals(),
     items: raw.items
       .filter((it) => it && ['desk', 'cabinet', 'kids-bed', 'sofa-bed', 'custom'].includes(it.type))
       .map((it, idx) => ({

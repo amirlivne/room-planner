@@ -137,9 +137,49 @@ export function createDefaultACs() {
   ];
 }
 
+export function createDefaultAirFilters() {
+  return [
+    {
+      id: 'demo-air-filter-1',
+      name: 'יחידת סינון אוויר',
+      wall: 'north',
+      width: 50,
+      height: 36,
+      depth: 24,
+      mountHeight: 210,
+      offset: 80,
+    },
+  ];
+}
+
+export function createDefaultElectricals() {
+  return [
+    {
+      id: 'demo-switch-1',
+      kind: 'switch',
+      name: 'מתג תאורה',
+      wall: 'west',
+      width: 10,
+      height: 10,
+      mountHeight: 110,
+      offset: 132,
+    },
+    {
+      id: 'demo-outlet-1',
+      kind: 'outlet',
+      name: 'שקע חשמל',
+      wall: 'west',
+      width: 10,
+      height: 10,
+      mountHeight: 40,
+      offset: 132,
+    },
+  ];
+}
+
 export function createDefaultState() {
   return {
-    version: 3,
+    version: 4,
     room: {
       width: 420,
       length: 360,
@@ -156,6 +196,8 @@ export function createDefaultState() {
     doors: createDefaultDoors(),
     windows: createDefaultWindows(),
     acs: createDefaultACs(),
+    airFilters: createDefaultAirFilters(),
+    electricals: createDefaultElectricals(),
     items: [
       {
         id: 'demo-kids-bed',

@@ -36,11 +36,15 @@ class RoomPlannerApp {
     if (!Array.isArray(this.state.doors)) this.state.doors = [];
     if (!Array.isArray(this.state.windows)) this.state.windows = [];
     if (!Array.isArray(this.state.acs)) this.state.acs = [];
+    if (!Array.isArray(this.state.airFilters)) this.state.airFilters = [];
+    if (!Array.isArray(this.state.electricals)) this.state.electricals = [];
 
     this.selectedId = null;
     this.selectedDoorId = null;
     this.selectedWindowId = null;
     this.selectedACId = null;
+    this.selectedAirFilterId = null;
+    this.selectedElectricalId = null;
     this.furnitureMap = new Map(); // id -> FurnitureObject
     this.collidingIds = new Set();
     this.blockedZoneItemIds = new Set();
@@ -262,10 +266,21 @@ class RoomPlannerApp {
     if (!Array.isArray(this.state.doors)) this.state.doors = [];
     if (!Array.isArray(this.state.windows)) this.state.windows = [];
     if (!Array.isArray(this.state.acs)) this.state.acs = [];
+    if (!Array.isArray(this.state.airFilters)) this.state.airFilters = [];
+    if (!Array.isArray(this.state.electricals)) this.state.electricals = [];
 
     const { width, length, height } = this.state.room;
     this.clampAllFixtures();
-    this.roomMesh.build(width, length, height, this.state.doors, this.state.windows, this.state.acs);
+    this.roomMesh.build(
+      width,
+      length,
+      height,
+      this.state.doors,
+      this.state.windows,
+      this.state.acs,
+      this.state.airFilters,
+      this.state.electricals
+    );
     const maxM = Math.max(width, length) / 100;
     const shadowBound = Math.max(6, maxM * 1.1);
     this.dirLight.shadow.camera.left = -shadowBound;
@@ -292,6 +307,8 @@ class RoomPlannerApp {
     if (this.selectedDoorId && !this.state.doors.some((d) => d.id === this.selectedDoorId)) this.selectedDoorId = null;
     if (this.selectedWindowId && !this.state.windows.some((w) => w.id === this.selectedWindowId)) this.selectedWindowId = null;
     if (this.selectedACId && !this.state.acs.some((a) => a.id === this.selectedACId)) this.selectedACId = null;
+    if (this.selectedAirFilterId && !this.state.airFilters.some((f) => f.id === this.selectedAirFilterId)) this.selectedAirFilterId = null;
+    if (this.selectedElectricalId && !this.state.electricals.some((e) => e.id === this.selectedElectricalId)) this.selectedElectricalId = null;
 
     this.setViewMode(this.state.viewMode);
     if (resetCam) {
@@ -306,10 +323,14 @@ class RoomPlannerApp {
     this.renderDoorList();
     this.renderWindowList();
     this.renderACList();
+    this.renderAirFilterList();
+    this.renderElectricalList();
     this.syncInspector();
     this.syncDoorInspector();
     this.syncWindowInspector();
     this.syncACInspector();
+    this.syncAirFilterInspector();
+    this.syncElectricalInspector();
     this.renderSnapshotsList();
   }
 
@@ -348,7 +369,9 @@ class RoomPlannerApp {
       while (p) {
         if (!p.visible) vis = false;
         if (!found && p.userData) {
-          if (p.userData.acId) found = { kind: 'ac', id: p.userData.acId };
+          if (p.userData.electricalId) found = { kind: 'electrical', id: p.userData.electricalId };
+          else if (p.userData.airFilterId) found = { kind: 'air-filter', id: p.userData.airFilterId };
+          else if (p.userData.acId) found = { kind: 'ac', id: p.userData.acId };
           else if (p.userData.windowId) found = { kind: 'window', id: p.userData.windowId };
           else if (p.userData.doorId) found = { kind: 'door', id: p.userData.doorId };
         }
@@ -382,6 +405,10 @@ class RoomPlannerApp {
           this.selectWindow(fixHit.id);
         } else if (fixHit.kind === 'ac') {
           this.selectAC(fixHit.id);
+        } else if (fixHit.kind === 'air-filter') {
+          this.selectAirFilter(fixHit.id);
+        } else if (fixHit.kind === 'electrical') {
+          this.selectElectrical(fixHit.id);
         }
         return;
       }
@@ -487,15 +514,21 @@ class RoomPlannerApp {
     this.selectedDoorId = null;
     this.selectedWindowId = null;
     this.selectedACId = null;
+    this.selectedAirFilterId = null;
+    this.selectedElectricalId = null;
     this.updateFixtureHighlights();
     this.renderFurnitureList();
     this.renderDoorList();
     this.renderWindowList();
     this.renderACList();
+    this.renderAirFilterList();
+    this.renderElectricalList();
     this.syncInspector();
     this.syncDoorInspector();
     this.syncWindowInspector();
     this.syncACInspector();
+    this.syncAirFilterInspector();
+    this.syncElectricalInspector();
   }
 
   selectItem(id) {
@@ -503,13 +536,19 @@ class RoomPlannerApp {
       this.selectedDoorId = null;
       this.selectedWindowId = null;
       this.selectedACId = null;
+      this.selectedAirFilterId = null;
+      this.selectedElectricalId = null;
       this.updateFixtureHighlights();
       this.renderDoorList();
       this.renderWindowList();
       this.renderACList();
+      this.renderAirFilterList();
+      this.renderElectricalList();
       this.syncDoorInspector();
       this.syncWindowInspector();
       this.syncACInspector();
+      this.syncAirFilterInspector();
+      this.syncElectricalInspector();
     }
     if (this.selectedId && this.furnitureMap.has(this.selectedId)) {
       this.furnitureMap.get(this.selectedId).setSelected(false);
@@ -554,16 +593,46 @@ class RoomPlannerApp {
     ac.offset = Math.max(0, Math.min(maxOffset, Number(ac.offset) || 0));
   }
 
+  clampAirFilter(af) {
+    // NO upper size limits in any dimension! Only ensure positive values >= 1 cm
+    af.width = Math.max(1, Number(af.width) || 50);
+    af.height = Math.max(1, Number(af.height) || 36);
+    af.depth = Math.max(1, Number(af.depth) || 24);
+    af.mountHeight = Math.max(0, Number(af.mountHeight ?? 210));
+    af.offset = Math.max(0, Number(af.offset) || 0);
+  }
+
+  clampElectrical(elec) {
+    const wallLen = getWallLengthCm(elec.wall, this.state.room);
+    elec.width = Math.max(4, Math.min(60, Number(elec.width) || 10));
+    elec.height = Math.max(4, Math.min(60, Number(elec.height) || 10));
+    const maxMount = Math.max(10, this.state.room.height - elec.height - 2);
+    elec.mountHeight = Math.max(5, Math.min(maxMount, Number(elec.mountHeight ?? (elec.kind === 'switch' ? 110 : 40))));
+    const maxOffset = Math.max(0, wallLen - elec.width);
+    elec.offset = Math.max(0, Math.min(maxOffset, Number(elec.offset) || 0));
+  }
+
   clampAllFixtures() {
     for (const door of this.state.doors) this.clampDoor(door);
     for (const win of this.state.windows) this.clampWindow(win);
     for (const ac of this.state.acs) this.clampAC(ac);
+    for (const af of this.state.airFilters) this.clampAirFilter(af);
+    for (const el of this.state.electricals) this.clampElectrical(el);
   }
 
   rebuildRoomWithDoors() {
     this.clampAllFixtures();
     const { width, length, height } = this.state.room;
-    this.roomMesh.build(width, length, height, this.state.doors, this.state.windows, this.state.acs);
+    this.roomMesh.build(
+      width,
+      length,
+      height,
+      this.state.doors,
+      this.state.windows,
+      this.state.acs,
+      this.state.airFilters,
+      this.state.electricals
+    );
     this.updateFixtureHighlights();
   }
 
@@ -580,22 +649,17 @@ class RoomPlannerApp {
     for (const ac of this.state.acs) {
       this.roomMesh.setACSelected(ac.id, ac.id === this.selectedACId);
     }
+    for (const af of this.state.airFilters) {
+      this.roomMesh.setAirFilterSelected(af.id, af.id === this.selectedAirFilterId);
+    }
+    for (const el of this.state.electricals) {
+      this.roomMesh.setElectricalSelected(el.id, el.id === this.selectedElectricalId);
+    }
   }
 
   selectDoor(id) {
     if (id) {
-      if (this.selectedId && this.furnitureMap.has(this.selectedId)) {
-        this.furnitureMap.get(this.selectedId).setSelected(false);
-      }
-      this.selectedId = null;
-      this.selectedWindowId = null;
-      this.selectedACId = null;
-      this.renderFurnitureList();
-      this.renderWindowList();
-      this.renderACList();
-      this.syncInspector();
-      this.syncWindowInspector();
-      this.syncACInspector();
+      this.clearAllSelections();
     }
     this.selectedDoorId = id;
     this.updateFixtureHighlights();
@@ -605,18 +669,7 @@ class RoomPlannerApp {
 
   selectWindow(id) {
     if (id) {
-      if (this.selectedId && this.furnitureMap.has(this.selectedId)) {
-        this.furnitureMap.get(this.selectedId).setSelected(false);
-      }
-      this.selectedId = null;
-      this.selectedDoorId = null;
-      this.selectedACId = null;
-      this.renderFurnitureList();
-      this.renderDoorList();
-      this.renderACList();
-      this.syncInspector();
-      this.syncDoorInspector();
-      this.syncACInspector();
+      this.clearAllSelections();
     }
     this.selectedWindowId = id;
     this.updateFixtureHighlights();
@@ -626,23 +679,32 @@ class RoomPlannerApp {
 
   selectAC(id) {
     if (id) {
-      if (this.selectedId && this.furnitureMap.has(this.selectedId)) {
-        this.furnitureMap.get(this.selectedId).setSelected(false);
-      }
-      this.selectedId = null;
-      this.selectedDoorId = null;
-      this.selectedWindowId = null;
-      this.renderFurnitureList();
-      this.renderDoorList();
-      this.renderWindowList();
-      this.syncInspector();
-      this.syncDoorInspector();
-      this.syncWindowInspector();
+      this.clearAllSelections();
     }
     this.selectedACId = id;
     this.updateFixtureHighlights();
     this.renderACList();
     this.syncACInspector();
+  }
+
+  selectAirFilter(id) {
+    if (id) {
+      this.clearAllSelections();
+    }
+    this.selectedAirFilterId = id;
+    this.updateFixtureHighlights();
+    this.renderAirFilterList();
+    this.syncAirFilterInspector();
+  }
+
+  selectElectrical(id) {
+    if (id) {
+      this.clearAllSelections();
+    }
+    this.selectedElectricalId = id;
+    this.updateFixtureHighlights();
+    this.renderElectricalList();
+    this.syncElectricalInspector();
   }
 
   addDoor(config) {
@@ -707,6 +769,48 @@ class RoomPlannerApp {
     this.showToast(`נוסף "${ac.name}" (${ac.width}×${ac.height} ס״מ)`);
   }
 
+  addAirFilter(config) {
+    const id = `af-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const af = {
+      id,
+      name: (config.name || '').trim() || `יחידת סינון ${this.state.airFilters.length + 1}`,
+      wall: config.wall || 'north',
+      width: Number(config.width) || 50,
+      height: Number(config.height) || 36,
+      depth: Number(config.depth) || 24,
+      mountHeight: Number(config.mountHeight ?? 210),
+      offset: Number(config.offset) || 0,
+    };
+    this.clampAirFilter(af);
+    this.state.airFilters.push(af);
+    this.rebuildRoomWithDoors();
+    this.selectAirFilter(id);
+    this.persistAutosave();
+    this.showToast(`נוספה "${af.name}" (${af.width}×${af.height}×${af.depth} ס״מ)`);
+  }
+
+  addElectrical(config) {
+    const id = `elec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const kind = config.kind === 'switch' ? 'switch' : 'outlet';
+    const fallbackName = kind === 'switch' ? 'מתג תאורה' : 'שקע חשמל';
+    const elec = {
+      id,
+      kind,
+      name: (config.name || '').trim() || fallbackName,
+      wall: config.wall || 'west',
+      width: Number(config.width) || 10,
+      height: Number(config.height) || 10,
+      mountHeight: Number(config.mountHeight ?? (kind === 'switch' ? 110 : 40)),
+      offset: Number(config.offset) || 0,
+    };
+    this.clampElectrical(elec);
+    this.state.electricals.push(elec);
+    this.rebuildRoomWithDoors();
+    this.selectElectrical(id);
+    this.persistAutosave();
+    this.showToast(`נוסף "${elec.name}"`);
+  }
+
   toggleDoorOpen(id) {
     const door = this.state.doors.find((d) => d.id === id);
     if (!door) return;
@@ -755,6 +859,32 @@ class RoomPlannerApp {
     this.rebuildRoomWithDoors();
     this.renderACList();
     this.syncACInspector();
+    this.persistAutosave();
+    this.showToast(`הוסר "${removed.name}"`);
+  }
+
+  deleteSelectedAirFilter() {
+    if (!this.selectedAirFilterId) return;
+    const idx = this.state.airFilters.findIndex((f) => f.id === this.selectedAirFilterId);
+    if (idx === -1) return;
+    const removed = this.state.airFilters.splice(idx, 1)[0];
+    this.selectedAirFilterId = null;
+    this.rebuildRoomWithDoors();
+    this.renderAirFilterList();
+    this.syncAirFilterInspector();
+    this.persistAutosave();
+    this.showToast(`הוסרה "${removed.name}"`);
+  }
+
+  deleteSelectedElectrical() {
+    if (!this.selectedElectricalId) return;
+    const idx = this.state.electricals.findIndex((e) => e.id === this.selectedElectricalId);
+    if (idx === -1) return;
+    const removed = this.state.electricals.splice(idx, 1)[0];
+    this.selectedElectricalId = null;
+    this.rebuildRoomWithDoors();
+    this.renderElectricalList();
+    this.syncElectricalInspector();
     this.persistAutosave();
     this.showToast(`הוסר "${removed.name}"`);
   }
@@ -1075,6 +1205,8 @@ class RoomPlannerApp {
       this.syncDoorInspector();
       this.syncWindowInspector();
       this.syncACInspector();
+      this.syncAirFilterInspector();
+      this.syncElectricalInspector();
       this.updateCollisions();
       this.onResize();
       this.persistAutosave();
@@ -1397,6 +1529,143 @@ class RoomPlannerApp {
     );
     document.getElementById('ac-insp-offset-slider').addEventListener('input', onACInspectorEdit);
 
+    // Air Filter Form (Unrestricted Size)
+    const afWallEl = document.getElementById('af-wall');
+    const afWidthEl = document.getElementById('af-width');
+    const afHeightEl = document.getElementById('af-height');
+    const afDepthEl = document.getElementById('af-depth');
+    const afMountEl = document.getElementById('af-mount-height');
+    const afOffsetEl = document.getElementById('af-offset');
+    const afOffsetSliderEl = document.getElementById('af-offset-slider');
+
+    afWallEl.addEventListener('change', () => this.syncAirFilterFormLimits());
+    afWidthEl.addEventListener('input', () => this.syncAirFilterFormLimits());
+    afOffsetEl.addEventListener('input', () => {
+      afOffsetSliderEl.value = Math.max(0, Number(afOffsetEl.value) || 0);
+    });
+    afOffsetSliderEl.addEventListener('input', () => {
+      afOffsetEl.value = afOffsetSliderEl.value;
+    });
+
+    document.getElementById('add-air-filter-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.addAirFilter({
+        name: document.getElementById('af-name').value,
+        wall: afWallEl.value,
+        width: Number(afWidthEl.value) || 50,
+        height: Number(afHeightEl.value) || 36,
+        depth: Number(afDepthEl.value) || 24,
+        mountHeight: Number(afMountEl.value ?? 210),
+        offset: Number(afOffsetEl.value) || 0,
+      });
+    });
+
+    // Air Filter Inspector
+    document.getElementById('btn-close-af-inspector').addEventListener('click', () => this.selectAirFilter(null));
+    document.getElementById('btn-delete-af').addEventListener('click', () => this.deleteSelectedAirFilter());
+
+    document.getElementById('af-insp-name').addEventListener('input', (e) => {
+      const af = this.state.airFilters.find((f) => f.id === this.selectedAirFilterId);
+      if (!af) return;
+      af.name = e.target.value.trim() || 'יחידת סינון אוויר';
+      this.renderAirFilterList();
+      this.persistAutosave();
+    });
+
+    const onAirFilterInspectorEdit = () => {
+      const af = this.state.airFilters.find((f) => f.id === this.selectedAirFilterId);
+      if (!af) return;
+      af.wall = document.getElementById('af-insp-wall').value;
+      af.width = Number(document.getElementById('af-insp-width').value) || af.width;
+      af.height = Number(document.getElementById('af-insp-height').value) || af.height;
+      af.depth = Number(document.getElementById('af-insp-depth').value) || af.depth;
+      af.mountHeight = Number(document.getElementById('af-insp-mount').value ?? af.mountHeight);
+      af.offset = Number(document.getElementById('af-insp-offset-slider').value) || 0;
+
+      this.rebuildRoomWithDoors();
+      this.syncAirFilterInspector();
+      this.renderAirFilterList();
+      this.persistAutosave();
+    };
+
+    ['af-insp-wall', 'af-insp-width', 'af-insp-height', 'af-insp-depth', 'af-insp-mount'].forEach((id) =>
+      document.getElementById(id).addEventListener('change', onAirFilterInspectorEdit)
+    );
+    document.getElementById('af-insp-offset-slider').addEventListener('input', onAirFilterInspectorEdit);
+
+    // Electrical Form (Switches & Power Outlets)
+    const elecKindEl = document.getElementById('elec-kind');
+    const elecNameEl = document.getElementById('elec-name');
+    const elecWallEl = document.getElementById('elec-wall');
+    const elecWidthEl = document.getElementById('elec-width');
+    const elecHeightEl = document.getElementById('elec-height');
+    const elecMountEl = document.getElementById('elec-mount-height');
+    const elecOffsetEl = document.getElementById('elec-offset');
+    const elecOffsetSliderEl = document.getElementById('elec-offset-slider');
+
+    elecKindEl.addEventListener('change', () => {
+      const isSw = elecKindEl.value === 'switch';
+      if (elecNameEl.value === 'מתג תאורה' || elecNameEl.value === 'שקע חשמל' || !elecNameEl.value.trim()) {
+        elecNameEl.value = isSw ? 'מתג תאורה' : 'שקע חשמל';
+      }
+      elecMountEl.value = isSw ? '110' : '40';
+    });
+
+    elecWallEl.addEventListener('change', () => this.syncElectricalFormLimits());
+    elecWidthEl.addEventListener('input', () => this.syncElectricalFormLimits());
+    elecOffsetEl.addEventListener('input', () => {
+      elecOffsetSliderEl.value = Math.max(0, Number(elecOffsetEl.value) || 0);
+    });
+    elecOffsetSliderEl.addEventListener('input', () => {
+      elecOffsetEl.value = elecOffsetSliderEl.value;
+    });
+
+    document.getElementById('add-electrical-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.addElectrical({
+        kind: elecKindEl.value,
+        name: elecNameEl.value,
+        wall: elecWallEl.value,
+        width: Number(elecWidthEl.value) || 10,
+        height: Number(elecHeightEl.value) || 10,
+        mountHeight: Number(elecMountEl.value ?? 110),
+        offset: Number(elecOffsetEl.value) || 0,
+      });
+    });
+
+    // Electrical Inspector
+    document.getElementById('btn-close-elec-inspector').addEventListener('click', () => this.selectElectrical(null));
+    document.getElementById('btn-delete-elec').addEventListener('click', () => this.deleteSelectedElectrical());
+
+    document.getElementById('elec-insp-name').addEventListener('input', (e) => {
+      const el = this.state.electricals.find((x) => x.id === this.selectedElectricalId);
+      if (!el) return;
+      el.name = e.target.value.trim() || (el.kind === 'switch' ? 'מתג תאורה' : 'שקע חשמל');
+      this.renderElectricalList();
+      this.persistAutosave();
+    });
+
+    const onElectricalInspectorEdit = () => {
+      const el = this.state.electricals.find((x) => x.id === this.selectedElectricalId);
+      if (!el) return;
+      el.kind = document.getElementById('elec-insp-kind').value === 'switch' ? 'switch' : 'outlet';
+      el.wall = document.getElementById('elec-insp-wall').value;
+      el.width = Number(document.getElementById('elec-insp-width').value) || el.width;
+      el.height = Number(document.getElementById('elec-insp-height').value) || el.height;
+      el.mountHeight = Number(document.getElementById('elec-insp-mount').value ?? el.mountHeight);
+      el.offset = Number(document.getElementById('elec-insp-offset-slider').value) || 0;
+
+      this.rebuildRoomWithDoors();
+      this.syncElectricalInspector();
+      this.renderElectricalList();
+      this.persistAutosave();
+    };
+
+    ['elec-insp-kind', 'elec-insp-wall', 'elec-insp-width', 'elec-insp-height', 'elec-insp-mount'].forEach((id) =>
+      document.getElementById(id).addEventListener('change', onElectricalInspectorEdit)
+    );
+    document.getElementById('elec-insp-offset-slider').addEventListener('input', onElectricalInspectorEdit);
+
     // Snapshots Tab
     document.getElementById('snapshot-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1479,6 +1748,12 @@ class RoomPlannerApp {
         } else if (this.selectedACId) {
           e.preventDefault();
           this.deleteSelectedAC();
+        } else if (this.selectedAirFilterId) {
+          e.preventDefault();
+          this.deleteSelectedAirFilter();
+        } else if (this.selectedElectricalId) {
+          e.preventDefault();
+          this.deleteSelectedElectrical();
         }
       } else if (e.key === 'Escape') {
         this.clearAllSelections();
@@ -1676,6 +1951,8 @@ class RoomPlannerApp {
     this.syncDoorFormLimits();
     this.syncWindowFormLimits();
     this.syncACFormLimits();
+    this.syncAirFilterFormLimits();
+    this.syncElectricalFormLimits();
   }
 
   syncDoorFormLimits() {
@@ -1847,6 +2124,156 @@ class RoomPlannerApp {
     slider.max = String(maxOffset);
     slider.value = String(ac.offset);
     document.getElementById('ac-insp-offset-badge').textContent = `${ac.offset} ס״מ`;
+  }
+
+  syncAirFilterFormLimits() {
+    const wall = document.getElementById('af-wall').value;
+    const wallLen = getWallLengthCm(wall, this.state.room);
+    const widthInput = document.getElementById('af-width');
+    const offsetInput = document.getElementById('af-offset');
+    const offsetSlider = document.getElementById('af-offset-slider');
+
+    const fw = Math.max(1, Number(widthInput.value) || 50);
+    const maxOffset = Math.max(0, wallLen - Math.min(wallLen, fw));
+
+    offsetSlider.max = String(Math.max(maxOffset, wallLen));
+    document.getElementById('af-offset-max-label').textContent = `עד ${Math.max(maxOffset, wallLen)} ס״מ`;
+    const cur = Math.max(0, Number(offsetInput.value) || 0);
+    offsetSlider.value = String(Math.min(Number(offsetSlider.max), cur));
+  }
+
+  renderAirFilterList() {
+    const listEl = document.getElementById('air-filter-list');
+    document.getElementById('air-filter-count').textContent = String(this.state.airFilters.length);
+
+    if (this.state.airFilters.length === 0) {
+      listEl.innerHTML = `<div class="empty-state">אין עדיין יחידות סינון אוויר בחדר.<br/>הגדר מידות למעלה ולחץ על ״הוסף יחידת סינון אוויר״.</div>`;
+      return;
+    }
+
+    const wallLabelMap = Object.fromEntries(WALL_OPTIONS.map((w) => [w.id, w.label]));
+    listEl.innerHTML = '';
+    for (const af of this.state.airFilters) {
+      const row = document.createElement('div');
+      row.className = 'item-row';
+      if (af.id === this.selectedAirFilterId) row.classList.add('selected');
+      const wallName = wallLabelMap[af.wall] || af.wall;
+
+      row.innerHTML = `
+        <div class="item-row-left">
+          <span class="item-color-dot" style="background:#0891b2"></span>
+          <div class="item-meta">
+            <div class="item-name">${this.escapeHtml(af.name || 'יחידת סינון אוויר')}</div>
+            <div class="item-dims">${wallName} • ${af.width}×${af.height}×${af.depth} ס״מ • גובה ${af.mountHeight} ס״מ</div>
+          </div>
+        </div>
+      `;
+      row.addEventListener('click', () => this.selectAirFilter(af.id));
+      listEl.appendChild(row);
+    }
+  }
+
+  syncAirFilterInspector() {
+    const insp = document.getElementById('air-filter-inspector');
+    const af = this.state.airFilters.find((f) => f.id === this.selectedAirFilterId);
+    if (!af) {
+      insp.classList.add('hidden');
+      return;
+    }
+
+    insp.classList.remove('hidden');
+    const nameInput = document.getElementById('af-insp-name');
+    if (document.activeElement !== nameInput) nameInput.value = af.name || 'יחידת סינון אוויר';
+    document.getElementById('af-insp-wall').value = af.wall;
+    document.getElementById('af-insp-width').value = af.width;
+    document.getElementById('af-insp-height').value = af.height;
+    document.getElementById('af-insp-depth').value = af.depth;
+    document.getElementById('af-insp-mount').value = af.mountHeight ?? 210;
+
+    const wallLen = getWallLengthCm(af.wall, this.state.room);
+    const maxOffset = Math.max(wallLen, af.offset);
+    const slider = document.getElementById('af-insp-offset-slider');
+    slider.max = String(maxOffset);
+    slider.value = String(af.offset);
+    document.getElementById('af-insp-offset-badge').textContent = `${af.offset} ס״מ`;
+  }
+
+  syncElectricalFormLimits() {
+    const wall = document.getElementById('elec-wall').value;
+    const wallLen = getWallLengthCm(wall, this.state.room);
+    const widthInput = document.getElementById('elec-width');
+    const offsetInput = document.getElementById('elec-offset');
+    const offsetSlider = document.getElementById('elec-offset-slider');
+
+    const ew = Math.max(4, Math.min(60, Number(widthInput.value) || 10));
+    const maxOffset = Math.max(0, wallLen - ew);
+
+    offsetInput.max = String(maxOffset);
+    offsetSlider.max = String(maxOffset);
+    document.getElementById('elec-offset-max-label').textContent = `עד ${maxOffset} ס״מ`;
+
+    const clampedOffset = Math.max(0, Math.min(maxOffset, Number(offsetInput.value) || 0));
+    offsetInput.value = String(clampedOffset);
+    offsetSlider.value = String(clampedOffset);
+  }
+
+  renderElectricalList() {
+    const listEl = document.getElementById('electrical-list');
+    document.getElementById('electrical-count').textContent = String(this.state.electricals.length);
+
+    if (this.state.electricals.length === 0) {
+      listEl.innerHTML = `<div class="empty-state">אין עדיין מתגים או שקעים בחדר.<br/>בחר סוג ומיקום למעלה ולחץ על ״הוסף לקיר״.</div>`;
+      return;
+    }
+
+    const wallLabelMap = Object.fromEntries(WALL_OPTIONS.map((w) => [w.id, w.label]));
+    listEl.innerHTML = '';
+    for (const el of this.state.electricals) {
+      const row = document.createElement('div');
+      row.className = 'item-row';
+      if (el.id === this.selectedElectricalId) row.classList.add('selected');
+      const wallName = wallLabelMap[el.wall] || el.wall;
+      const dotColor = el.kind === 'switch' ? '#d97706' : '#ea580c';
+      const icon = el.kind === 'switch' ? '💡' : '🔌';
+
+      row.innerHTML = `
+        <div class="item-row-left">
+          <span class="item-color-dot" style="background:${dotColor}"></span>
+          <div class="item-meta">
+            <div class="item-name">${icon} ${this.escapeHtml(el.name)}</div>
+            <div class="item-dims">${wallName} • גובה ${el.mountHeight} ס״מ • מיקום ${el.offset} ס״מ</div>
+          </div>
+        </div>
+      `;
+      row.addEventListener('click', () => this.selectElectrical(el.id));
+      listEl.appendChild(row);
+    }
+  }
+
+  syncElectricalInspector() {
+    const insp = document.getElementById('electrical-inspector');
+    const el = this.state.electricals.find((x) => x.id === this.selectedElectricalId);
+    if (!el) {
+      insp.classList.add('hidden');
+      return;
+    }
+
+    insp.classList.remove('hidden');
+    document.getElementById('elec-insp-type').textContent = el.kind === 'switch' ? 'מתג תאורה' : 'שקע חשמל';
+    const nameInput = document.getElementById('elec-insp-name');
+    if (document.activeElement !== nameInput) nameInput.value = el.name;
+    document.getElementById('elec-insp-kind').value = el.kind;
+    document.getElementById('elec-insp-wall').value = el.wall;
+    document.getElementById('elec-insp-width').value = el.width;
+    document.getElementById('elec-insp-height').value = el.height;
+    document.getElementById('elec-insp-mount').value = el.mountHeight;
+
+    const wallLen = getWallLengthCm(el.wall, this.state.room);
+    const maxOffset = Math.max(0, wallLen - el.width);
+    const slider = document.getElementById('elec-insp-offset-slider');
+    slider.max = String(maxOffset);
+    slider.value = String(el.offset);
+    document.getElementById('elec-insp-offset-badge').textContent = `${el.offset} ס״מ`;
   }
 
   renderDoorList() {
@@ -2078,6 +2505,33 @@ class RoomPlannerApp {
       if (ac.id === this.selectedACId) cls += ' selected';
       const html = `<span>❄️ ${this.escapeHtml(ac.name || 'מזגן')}</span><span class="scene-label-sub">${ac.width}×${ac.height} ס״מ</span>`;
       upsertLabel(`ac-${ac.id}`, cls, html, pos);
+    }
+
+    // Air Filter labels
+    for (const af of this.state.airFilters) {
+      const worldCenter = this.roomMesh.getAirFilterWorldCenter(af);
+      if (this.state.viewMode === '2d') worldCenter.y = 0.32;
+      const pos = projectToScreen(worldCenter);
+      if (!pos) continue;
+
+      let cls = 'scene-label';
+      if (af.id === this.selectedAirFilterId) cls += ' selected';
+      const html = `<span>🌬️ ${this.escapeHtml(af.name || 'סינון אוויר')}</span><span class="scene-label-sub">${af.width}×${af.height}×${af.depth} ס״מ</span>`;
+      upsertLabel(`af-${af.id}`, cls, html, pos);
+    }
+
+    // Electrical labels (switches & outlets)
+    for (const el of this.state.electricals) {
+      const worldCenter = this.roomMesh.getElectricalWorldCenter(el);
+      if (this.state.viewMode === '2d') worldCenter.y = 0.22;
+      const pos = projectToScreen(worldCenter);
+      if (!pos) continue;
+
+      let cls = 'scene-label';
+      if (el.id === this.selectedElectricalId) cls += ' selected';
+      const icon = el.kind === 'switch' ? '💡' : '🔌';
+      const html = `<span>${icon} ${this.escapeHtml(el.name)}</span><span class="scene-label-sub">גובה ${el.mountHeight} ס״מ</span>`;
+      upsertLabel(`elec-${el.id}`, cls, html, pos);
     }
 
     // Clean up stale labels

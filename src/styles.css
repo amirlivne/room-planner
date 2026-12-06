@@ -148,6 +148,18 @@ html, body {
   margin-bottom: 12px;
 }
 
+.sub-tabs-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sub-tabs-wrap .sub-tab {
+  flex: 1 1 30%;
+  min-width: 82px;
+  white-space: nowrap;
+}
+
 .sub-tab {
   border: none;
   background: transparent;

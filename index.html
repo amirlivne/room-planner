@@ -185,12 +185,14 @@
         <div id="furniture-list" class="item-list"></div>
       </section>
 
-      <!-- Tab: Wall Fixtures (Doors, Windows, ACs) -->
+      <!-- Tab: Wall Fixtures (Doors, Windows, ACs, Air Filters, Electricals) -->
       <section id="tab-doors" class="tab-panel">
-        <div class="sub-tabs" role="tablist">
+        <div class="sub-tabs sub-tabs-wrap" role="tablist">
           <button class="sub-tab active" data-fixture="door" type="button">🚪 דלת</button>
           <button class="sub-tab" data-fixture="window" type="button">🪟 חלון</button>
           <button class="sub-tab" data-fixture="ac" type="button">❄️ מזגן</button>
+          <button class="sub-tab" data-fixture="air-filter" type="button">🌬️ סינון אוויר</button>
+          <button class="sub-tab" data-fixture="electrical" type="button">⚡ מתג / שקע</button>
         </div>
 
         <!-- Sub-panel: Door -->
@@ -392,6 +394,142 @@
             <span class="section-label">מזגנים בחדר (<span id="ac-count">0</span>)</span>
           </div>
           <div id="ac-list" class="item-list"></div>
+        </div>
+
+        <!-- Sub-panel: Wall-Mounted Air Filter (Unrestricted Size) -->
+        <div id="fixture-panel-air-filter" class="fixture-panel">
+          <div class="section-label">הוסף יחידת סינון אוויר (ללא הגבלת גודל)</div>
+          <form id="add-air-filter-form" class="card-form">
+            <div class="field">
+              <label for="af-name">שם היחידה</label>
+              <input id="af-name" type="text" value="יחידת סינון אוויר" placeholder="לדוגמה: מסנן ממ״ד, מערכת סינון..." maxlength="36" />
+            </div>
+
+            <div class="field">
+              <label for="af-wall">בחירת קיר</label>
+              <select id="af-wall">
+                <option value="north" selected>קיר צפוני (עליון)</option>
+                <option value="south">קיר דרומי (תחתון)</option>
+                <option value="west">קיר מערבי (שמאלי)</option>
+                <option value="east">קיר מזרחי (ימני)</option>
+              </select>
+            </div>
+
+            <div class="field-row-3">
+              <div class="field">
+                <label for="af-width">רוחב <span class="unit">ס״מ</span></label>
+                <input id="af-width" type="number" min="1" step="1" value="50" required />
+              </div>
+              <div class="field">
+                <label for="af-height">גובה <span class="unit">ס״מ</span></label>
+                <input id="af-height" type="number" min="1" step="1" value="36" required />
+              </div>
+              <div class="field">
+                <label for="af-depth">עומק <span class="unit">ס״מ</span></label>
+                <input id="af-depth" type="number" min="1" step="1" value="24" required />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="af-mount-height">גובה התקנה מהרצפה <span class="unit">ס״מ</span></label>
+              <input id="af-mount-height" type="number" min="0" step="5" value="210" required />
+            </div>
+
+            <div class="field">
+              <div class="slider-header">
+                <label for="af-offset-slider">מיקום לאורך הקיר <span class="unit">ס״מ</span></label>
+                <input id="af-offset" class="inline-num" type="number" min="0" step="5" value="80" />
+              </div>
+              <input id="af-offset-slider" type="range" min="0" max="370" step="5" value="80" />
+              <div class="slider-ticks">
+                <span>0 ס״מ</span>
+                <span id="af-offset-max-label">עד 370 ס״מ</span>
+              </div>
+            </div>
+
+            <button type="submit" class="btn-primary btn-full">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+              הוסף יחידת סינון אוויר
+            </button>
+          </form>
+
+          <div class="list-header">
+            <span class="section-label">יחידות סינון בחדר (<span id="air-filter-count">0</span>)</span>
+          </div>
+          <div id="air-filter-list" class="item-list"></div>
+        </div>
+
+        <!-- Sub-panel: Electrical Switches & Outlets -->
+        <div id="fixture-panel-electrical" class="fixture-panel">
+          <div class="section-label">הוסף מתג או שקע חשמל</div>
+          <form id="add-electrical-form" class="card-form">
+            <div class="field-row-2">
+              <div class="field">
+                <label for="elec-kind">סוג אביזר</label>
+                <select id="elec-kind">
+                  <option value="switch">מתג תאורה</option>
+                  <option value="outlet">שקע חשמל</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="elec-name">שם</label>
+                <input id="elec-name" type="text" value="מתג תאורה" maxlength="36" />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="elec-wall">בחירת קיר</label>
+              <select id="elec-wall">
+                <option value="north">קיר צפוני (עליון)</option>
+                <option value="south">קיר דרומי (תחתון)</option>
+                <option value="west" selected>קיר מערבי (שמאלי)</option>
+                <option value="east">קיר מזרחי (ימני)</option>
+              </select>
+            </div>
+
+            <div class="field-row-3">
+              <div class="field">
+                <label for="elec-width">רוחב <span class="unit">ס״מ</span></label>
+                <input id="elec-width" type="number" min="4" max="60" step="1" value="10" required />
+              </div>
+              <div class="field">
+                <label for="elec-height">גובה <span class="unit">ס״מ</span></label>
+                <input id="elec-height" type="number" min="4" max="60" step="1" value="10" required />
+              </div>
+              <div class="field">
+                <label for="elec-mount-height">מהרצפה <span class="unit">ס״מ</span></label>
+                <input id="elec-mount-height" type="number" min="5" max="450" step="5" value="110" required />
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="slider-header">
+                <label for="elec-offset-slider">מיקום לאורך הקיר <span class="unit">ס״מ</span></label>
+                <input id="elec-offset" class="inline-num" type="number" min="0" max="350" step="2" value="132" />
+              </div>
+              <input id="elec-offset-slider" type="range" min="0" max="350" step="2" value="132" />
+              <div class="slider-ticks">
+                <span>0 ס״מ</span>
+                <span id="elec-offset-max-label">עד 350 ס״מ</span>
+              </div>
+            </div>
+
+            <button type="submit" class="btn-primary btn-full">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+              הוסף לקיר
+            </button>
+          </form>
+
+          <div class="list-header">
+            <span class="section-label">מתגים ושקעים בחדר (<span id="electrical-count">0</span>)</span>
+          </div>
+          <div id="electrical-list" class="item-list"></div>
         </div>
       </section>
 
@@ -732,6 +870,116 @@
 
         <div class="inspector-footer">
           <button id="btn-delete-ac" class="btn-danger btn-sm btn-span-2">מחק מזגן</button>
+        </div>
+      </div>
+
+      <!-- Selected Air Filter Inspector (Unrestricted Size) -->
+      <div id="air-filter-inspector" class="inspector hidden">
+        <div class="inspector-header">
+          <div style="flex:1; min-width: 0;">
+            <div class="inspector-type">יחידת סינון אוויר</div>
+            <input id="af-insp-name" class="inspector-name-input" type="text" maxlength="36" aria-label="שם יחידת הסינון" />
+          </div>
+          <button id="btn-close-af-inspector" class="icon-btn" title="בטל בחירה">&times;</button>
+        </div>
+
+        <div class="field">
+          <label for="af-insp-wall">קיר</label>
+          <select id="af-insp-wall">
+            <option value="north">קיר צפוני (עליון)</option>
+            <option value="south">קיר דרומי (תחתון)</option>
+            <option value="west">קיר מערבי (שמאלי)</option>
+            <option value="east">קיר מזרחי (ימני)</option>
+          </select>
+        </div>
+
+        <div class="field-row-3">
+          <div class="field">
+            <label for="af-insp-width">רוחב</label>
+            <input id="af-insp-width" type="number" min="1" step="1" />
+          </div>
+          <div class="field">
+            <label for="af-insp-height">גובה</label>
+            <input id="af-insp-height" type="number" min="1" step="1" />
+          </div>
+          <div class="field">
+            <label for="af-insp-depth">עומק</label>
+            <input id="af-insp-depth" type="number" min="1" step="1" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="af-insp-mount">גובה התקנה מהרצפה (ס״מ)</label>
+          <input id="af-insp-mount" type="number" min="0" step="5" />
+        </div>
+
+        <div class="field">
+          <div class="slider-header">
+            <label for="af-insp-offset-slider">מיקום בקיר</label>
+            <span class="badge" id="af-insp-offset-badge">80 ס״מ</span>
+          </div>
+          <input id="af-insp-offset-slider" type="range" min="0" max="370" step="5" />
+        </div>
+
+        <div class="inspector-footer">
+          <button id="btn-delete-af" class="btn-danger btn-sm btn-span-2">מחק יחידת סינון</button>
+        </div>
+      </div>
+
+      <!-- Selected Electrical Inspector (Switch / Outlet) -->
+      <div id="electrical-inspector" class="inspector hidden">
+        <div class="inspector-header">
+          <div style="flex:1; min-width: 0;">
+            <div class="inspector-type" id="elec-insp-type">מתג תאורה</div>
+            <input id="elec-insp-name" class="inspector-name-input" type="text" maxlength="36" aria-label="שם האביזר" />
+          </div>
+          <button id="btn-close-elec-inspector" class="icon-btn" title="בטל בחירה">&times;</button>
+        </div>
+
+        <div class="field-row-2">
+          <div class="field">
+            <label for="elec-insp-kind">סוג</label>
+            <select id="elec-insp-kind">
+              <option value="switch">מתג תאורה</option>
+              <option value="outlet">שקע חשמל</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="elec-insp-wall">קיר</label>
+            <select id="elec-insp-wall">
+              <option value="north">צפוני</option>
+              <option value="south">דרומי</option>
+              <option value="west">מערבי</option>
+              <option value="east">מזרחי</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-row-3">
+          <div class="field">
+            <label for="elec-insp-width">רוחב</label>
+            <input id="elec-insp-width" type="number" min="4" max="60" step="1" />
+          </div>
+          <div class="field">
+            <label for="elec-insp-height">גובה</label>
+            <input id="elec-insp-height" type="number" min="4" max="60" step="1" />
+          </div>
+          <div class="field">
+            <label for="elec-insp-mount">מהרצפה</label>
+            <input id="elec-insp-mount" type="number" min="5" max="450" step="5" />
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="slider-header">
+            <label for="elec-insp-offset-slider">מיקום בקיר</label>
+            <span class="badge" id="elec-insp-offset-badge">132 ס״מ</span>
+          </div>
+          <input id="elec-insp-offset-slider" type="range" min="0" max="350" step="2" />
+        </div>
+
+        <div class="inspector-footer">
+          <button id="btn-delete-elec" class="btn-danger btn-sm btn-span-2">מחק אביזר חשמל</button>
         </div>
       </div>
 
