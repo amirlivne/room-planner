@@ -73,6 +73,23 @@ export const FURNITURE_PRESETS = {
   },
 };
 
+export const WALL_OPTIONS = [
+  { id: 'north', label: 'קיר צפוני (עליון)' },
+  { id: 'south', label: 'קיר דרומי (תחתון)' },
+  { id: 'west', label: 'קיר מערבי (שמאלי)' },
+  { id: 'east', label: 'קיר מזרחי (ימני)' },
+];
+
+export const DEFAULT_DOOR = {
+  wall: 'south',
+  width: 80,
+  height: 205,
+  offset: 40,
+  hinge: 'right',
+  openDir: 'inward',
+  isOpen: false,
+};
+
 export function createDefaultState() {
   return {
     version: 1,
@@ -89,6 +106,19 @@ export function createDefaultState() {
     viewMode: '3d',
     cutawayWalls: true,
     showLabels: true,
+    doors: [
+      {
+        id: 'demo-door-1',
+        name: 'דלת כניסה',
+        wall: 'west',
+        width: 80,
+        height: 205,
+        offset: 40,
+        hinge: 'left',
+        openDir: 'inward',
+        isOpen: false,
+      },
+    ],
     items: [
       {
         id: 'demo-kids-bed',

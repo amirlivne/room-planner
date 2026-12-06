@@ -85,8 +85,55 @@ function polygonsOverlap(polyA, polyB) {
   return true;
 }
 
-export function detectCollisions(items, room) {
+export function getDoorWorldSweepCorners(door, room) {
+  // Returns the 2D floor sweep bounding box (in cm) of an inward door
+  const isHorizontal = door.wall === 'north' || door.wall === 'south';
+  const wallLen = isHorizontal ? room.width : room.length;
+  const dw = Math.min(wallLen - 10, Math.max(40, door.width || 80));
+  const offset = Math.max(0, Math.min(wallLen - dw, door.offset || 0));
+
+  const x0 = -wallLen / 2 + offset;
+  const x1 = x0 + dw;
+  // In local wall space: interior wall face is at z = 0 (since we compute directly from room interior edge),
+  // inward sweep extends from 0 to +dw into the room.
+  const local = [
+    { x: x0, z: 0 },
+    { x: x1, z: 0 },
+    { x: x1, z: dw },
+    { x: x0, z: dw },
+  ];
+
+  const halfW = room.width / 2;
+  const halfL = room.length / 2;
+  let originX = 0;
+  let originZ = 0;
+  let rotRad = 0;
+
+  if (door.wall === 'north') {
+    originZ = -halfL;
+    rotRad = 0;
+  } else if (door.wall === 'south') {
+    originZ = halfL;
+    rotRad = Math.PI;
+  } else if (door.wall === 'west') {
+    originX = -halfW;
+    rotRad = Math.PI / 2;
+  } else if (door.wall === 'east') {
+    originX = halfW;
+    rotRad = -Math.PI / 2;
+  }
+
+  const cos = Math.cos(rotRad);
+  const sin = Math.sin(rotRad);
+  return local.map((p) => ({
+    x: originX + p.x * cos + p.z * sin,
+    z: originZ - p.x * sin + p.z * cos,
+  }));
+}
+
+export function detectCollisions(items, room, doors = []) {
   const collidingIds = new Set();
+  const collidingDoorIds = new Set();
   const messages = [];
   const halfRoomW = room.width / 2;
   const halfRoomL = room.length / 2;
@@ -126,7 +173,21 @@ export function detectCollisions(items, room) {
     }
   }
 
-  return { collidingIds, messages };
+  // Open inward door vs furniture checks
+  for (const door of doors) {
+    if (!door.isOpen || door.openDir === 'outward') continue;
+    const doorPoly = getDoorWorldSweepCorners(door, room);
+    for (const { item, poly } of polys) {
+      if (polygonsOverlap(doorPoly, poly)) {
+        collidingDoorIds.add(door.id);
+        collidingIds.add(item.id);
+        const itemTag = item.isOpen ? ' (פתוח)' : '';
+        messages.push(`חפיפה: ${door.name || 'דלת'} (פתוחה) ↔ ${item.name}${itemTag}`);
+      }
+    }
+  }
+
+  return { collidingIds, collidingDoorIds, messages };
 }
 
 export function clampItemToRoom(item, room) {

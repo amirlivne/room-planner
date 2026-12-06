@@ -133,6 +133,17 @@ html, body {
   border-bottom: 1px solid var(--border);
 }
 
+.tabs-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.inline-num {
+  width: 70px !important;
+  padding: 4px 6px !important;
+  font-size: 12px !important;
+  text-align: center;
+}
+
 .tab {
   border: none;
   background: transparent;

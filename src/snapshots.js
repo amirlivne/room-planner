@@ -24,6 +24,21 @@ export function validateState(raw) {
     viewMode: raw.viewMode === '2d' ? '2d' : '3d',
     cutawayWalls: raw.cutawayWalls ?? true,
     showLabels: raw.showLabels ?? true,
+    doors: Array.isArray(raw.doors)
+      ? raw.doors
+          .filter((d) => d && ['north', 'south', 'west', 'east'].includes(d.wall))
+          .map((d, idx) => ({
+            id: String(d.id || `door-${Date.now()}-${idx}`),
+            name: String(d.name || 'דלת').slice(0, 36),
+            wall: d.wall,
+            width: Math.max(50, Math.min(240, Number(d.width) || 80)),
+            height: Math.max(140, Math.min(350, Number(d.height) || 205)),
+            offset: Math.max(0, Number(d.offset) || 0),
+            hinge: d.hinge === 'right' ? 'right' : 'left',
+            openDir: d.openDir === 'outward' ? 'outward' : 'inward',
+            isOpen: Boolean(d.isOpen),
+          }))
+      : [],
     items: raw.items
       .filter((it) => it && ['desk', 'cabinet', 'kids-bed', 'sofa-bed', 'custom'].includes(it.type))
       .map((it, idx) => ({
