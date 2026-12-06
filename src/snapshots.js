@@ -4,7 +4,7 @@ import {
   createDefaultACs,
   createDefaultAirFilters,
   createDefaultElectricals,
-} from './config.js';
+} from './config.js?v=6';
 
 const AUTOSAVE_KEY = 'room_planner_autosave_v1';
 const SNAPSHOTS_KEY = 'room_planner_snapshots_v1';

@@ -938,10 +938,10 @@ export class RoomMesh {
       depthWrite: false,
     });
     const wallHitbox = new THREE.Mesh(
-      new THREE.BoxGeometry(Math.max(0.26, ew + 0.14), Math.max(0.26, eh + 0.14), 0.11),
+      new THREE.BoxGeometry(Math.max(0.3, ew + 0.18), Math.max(0.3, eh + 0.18), 0.14),
       hitboxMat
     );
-    wallHitbox.position.set(centerX, centerY, t / 2 + 0.045);
+    wallHitbox.position.set(centerX, centerY, t / 2 + 0.055);
     elGroup.add(wallHitbox);
 
     elGroup.traverse((obj) => {
@@ -958,7 +958,7 @@ export class RoomMesh {
     markerGroup.add(markerMesh);
 
     const floorHitbox = new THREE.Mesh(
-      new THREE.BoxGeometry(Math.max(0.24, ew + 0.12), 0.06, 0.2),
+      new THREE.BoxGeometry(Math.max(0.26, ew + 0.14), 0.06, 0.22),
       hitboxMat.clone()
     );
     floorHitbox.position.set(centerX, 0.03, t / 2 + 0.06);
@@ -966,6 +966,7 @@ export class RoomMesh {
 
     markerGroup.traverse((obj) => {
       obj.userData.electricalId = elec.id;
+      obj.userData.isFloorMarker = true;
     });
     floorAlwaysGroup.add(markerGroup);
 

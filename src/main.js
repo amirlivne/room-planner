@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { FURNITURE_PRESETS, WALL_OPTIONS, createDefaultState } from './config.js';
-import { RoomMesh, getWallLengthCm } from './room.js';
-import { FloorGrid } from './grid.js';
-import { FurnitureObject } from './furniture.js';
-import { detectCollisions, clampItemToRoom } from './collision.js';
+import { FURNITURE_PRESETS, WALL_OPTIONS, createDefaultState } from './config.js?v=6';
+import { RoomMesh, getWallLengthCm } from './room.js?v=6';
+import { FloorGrid } from './grid.js?v=6';
+import { FurnitureObject } from './furniture.js?v=6';
+import { detectCollisions, clampItemToRoom } from './collision.js?v=6';
 import {
   saveAutosave,
   loadAutosave,
@@ -15,7 +15,7 @@ import {
   decodeStateFromHash,
   downloadStateJson,
   validateState,
-} from './snapshots.js';
+} from './snapshots.js?v=6';
 
 function itemCanOpen(item) {
   if (!item) return false;
@@ -380,12 +380,13 @@ class RoomPlannerApp {
         p = p.parent;
       }
       if (vis && found) {
-        const candidate = { ...found, point: hit.point, distance: hit.distance };
-        // Give switches/outlets slight priority if a ray hits both a nearby door/wall arc and an electrical hitbox
-        if (found.kind === 'electrical') {
+        const isFloorMarker = Boolean(hit.object.userData && hit.object.userData.isFloorMarker);
+        const candidate = { ...found, point: hit.point, distance: hit.distance, isFloorMarker };
+        // Prefer direct 3D wall hits on switches/outlets over floor markers
+        if (found.kind === 'electrical' && !isFloorMarker) {
           return candidate;
         }
-        if (!bestFixture) {
+        if (!bestFixture || (found.kind === 'electrical' && bestFixture.kind !== 'electrical')) {
           bestFixture = candidate;
         }
       }
