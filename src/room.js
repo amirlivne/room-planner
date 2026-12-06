@@ -342,11 +342,15 @@ export class RoomMesh {
     const leafW = Math.max(0.2, dw - frameT * 2);
     const leafH = Math.max(0.8, dh - frameT);
 
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.55, metalness: 0.05 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0xfefefe, roughness: 0.48, metalness: 0.04 });
-    const panelMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.55 });
-    const handleMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.25, metalness: 0.82 });
-    const thresholdMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.5 });
+    const baseDoorColor = new THREE.Color(door.color || '#9c6644');
+    const frameColor = baseDoorColor.clone().multiplyScalar(0.68);
+    const panelColor = baseDoorColor.clone().lerp(new THREE.Color(0xffffff), 0.14);
+
+    const frameMat = new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.58, metalness: 0.06 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: baseDoorColor, roughness: 0.52, metalness: 0.05 });
+    const panelMat = new THREE.MeshStandardMaterial({ color: panelColor, roughness: 0.56 });
+    const handleMat = new THREE.MeshStandardMaterial({ color: 0xd4a34a, roughness: 0.28, metalness: 0.85 });
+    const thresholdMat = new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.52 });
 
     // Door frame jambs & top header (inside fullGroup so it hides cleanly on cutaway)
     const frameGroup = new THREE.Group();
@@ -454,12 +458,12 @@ export class RoomMesh {
     sectorMesh.position.set(arcOriginX, 0.011, arcZ);
     floorVisual.add(sectorMesh);
 
-    // 2D/Cutaway floor leaf indicator line (shows open door position cleanly even when wall is cut away)
+    // 2D/Cutaway floor leaf indicator line (shows door clearly in 2D and cutaway mode)
     const floorLeafPivot = new THREE.Group();
-    floorLeafPivot.position.set(arcOriginX, 0.016, arcZ);
+    floorLeafPivot.position.set(arcOriginX, 0.018, arcZ);
     const floorLeafBar = new THREE.Mesh(
-      new THREE.BoxGeometry(dw, 0.018, 0.04),
-      new THREE.MeshBasicMaterial({ color: 0x1e40af })
+      new THREE.BoxGeometry(dw, 0.022, 0.052),
+      new THREE.MeshBasicMaterial({ color: frameColor })
     );
     floorLeafBar.position.set(dirX * (dw / 2), 0, 0);
     floorLeafPivot.add(floorLeafBar);

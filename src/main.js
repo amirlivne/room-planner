@@ -530,6 +530,7 @@ class RoomPlannerApp {
       offset: Number(config.offset) || 0,
       hinge: config.hinge === 'right' ? 'right' : 'left',
       openDir: config.openDir === 'outward' ? 'outward' : 'inward',
+      color: config.color || '#9c6644',
       isOpen: false,
     };
     this.clampDoor(door);
@@ -1389,7 +1390,7 @@ class RoomPlannerApp {
 
       row.innerHTML = `
         <div class="item-row-left">
-          <span class="item-color-dot" style="background:#2563eb"></span>
+          <span class="item-color-dot" style="background:${door.color || '#9c6644'}"></span>
           <div class="item-meta">
             <div class="item-name">${this.escapeHtml(door.name || 'דלת')}</div>
             <div class="item-dims">${wallName} • ${door.width}×${door.height} ס״מ • מיקום ${door.offset} ס״מ</div>

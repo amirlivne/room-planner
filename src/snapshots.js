@@ -1,3 +1,5 @@
+import { createDefaultDoors } from './config.js';
+
 const AUTOSAVE_KEY = 'room_planner_autosave_v1';
 const SNAPSHOTS_KEY = 'room_planner_snapshots_v1';
 
@@ -9,8 +11,9 @@ export function validateState(raw) {
   if (!raw || typeof raw !== 'object' || !raw.room || !Array.isArray(raw.items)) {
     return null;
   }
+  const hasExplicitDoors = Array.isArray(raw.doors) && (raw.doors.length > 0 || (raw.version || 1) >= 2);
   return {
-    version: 1,
+    version: 2,
     room: {
       width: Math.max(150, Math.min(1500, Number(raw.room.width) || 420)),
       length: Math.max(150, Math.min(1500, Number(raw.room.length) || 360)),
@@ -24,7 +27,7 @@ export function validateState(raw) {
     viewMode: raw.viewMode === '2d' ? '2d' : '3d',
     cutawayWalls: raw.cutawayWalls ?? true,
     showLabels: raw.showLabels ?? true,
-    doors: Array.isArray(raw.doors)
+    doors: hasExplicitDoors
       ? raw.doors
           .filter((d) => d && ['north', 'south', 'west', 'east'].includes(d.wall))
           .map((d, idx) => ({
@@ -36,9 +39,10 @@ export function validateState(raw) {
             offset: Math.max(0, Number(d.offset) || 0),
             hinge: d.hinge === 'right' ? 'right' : 'left',
             openDir: d.openDir === 'outward' ? 'outward' : 'inward',
+            color: typeof d.color === 'string' ? d.color : '#9c6644',
             isOpen: Boolean(d.isOpen),
           }))
-      : [],
+      : createDefaultDoors(),
     items: raw.items
       .filter((it) => it && ['desk', 'cabinet', 'kids-bed', 'sofa-bed', 'custom'].includes(it.type))
       .map((it, idx) => ({

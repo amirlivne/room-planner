@@ -81,18 +81,36 @@ export const WALL_OPTIONS = [
 ];
 
 export const DEFAULT_DOOR = {
-  wall: 'south',
+  wall: 'west',
   width: 80,
   height: 205,
   offset: 40,
-  hinge: 'right',
+  hinge: 'left',
   openDir: 'inward',
+  color: '#9c6644',
   isOpen: false,
 };
 
+export function createDefaultDoors() {
+  return [
+    {
+      id: 'demo-door-1',
+      name: 'דלת כניסה',
+      wall: 'west',
+      width: 80,
+      height: 205,
+      offset: 40,
+      hinge: 'left',
+      openDir: 'inward',
+      color: '#9c6644',
+      isOpen: false,
+    },
+  ];
+}
+
 export function createDefaultState() {
   return {
-    version: 1,
+    version: 2,
     room: {
       width: 420,
       length: 360,
@@ -106,19 +124,7 @@ export function createDefaultState() {
     viewMode: '3d',
     cutawayWalls: true,
     showLabels: true,
-    doors: [
-      {
-        id: 'demo-door-1',
-        name: 'דלת כניסה',
-        wall: 'west',
-        width: 80,
-        height: 205,
-        offset: 40,
-        hinge: 'left',
-        openDir: 'inward',
-        isOpen: false,
-      },
-    ],
+    doors: createDefaultDoors(),
     items: [
       {
         id: 'demo-kids-bed',
