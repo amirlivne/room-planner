@@ -119,6 +119,11 @@ export class FurnitureObject {
     this.group.traverse((obj) => {
       obj.userData.furnitureId = this.data.id;
     });
+    if (this.clearanceGroup) {
+      this.clearanceGroup.traverse((obj) => {
+        obj.userData.isClearanceZone = true;
+      });
+    }
 
     this.applyOpenAnimation(this.openProgress);
     this.updateHighlightState();

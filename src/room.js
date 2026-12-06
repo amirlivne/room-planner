@@ -931,18 +931,43 @@ export class RoomMesh {
       }
     }
 
+    // Invisible generous click hitbox around switch/outlet so clicking is effortless from any angle!
+    const hitboxMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const wallHitbox = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.max(0.26, ew + 0.14), Math.max(0.26, eh + 0.14), 0.11),
+      hitboxMat
+    );
+    wallHitbox.position.set(centerX, centerY, t / 2 + 0.045);
+    elGroup.add(wallHitbox);
+
     elGroup.traverse((obj) => {
       obj.userData.electricalId = elec.id;
     });
     fullGroup.add(elGroup);
 
-    // 2D / cutaway wall-edge indicator bar so switches & outlets are visible in top-down plan too
+    // 2D / cutaway wall-edge indicator bar + generous floor click hitbox
     const markerColor = isSwitch ? 0xd97706 : 0xea580c;
     const markerMat = new THREE.MeshBasicMaterial({ color: markerColor });
-    const markerMesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.08, ew), 0.022, 0.045), markerMat);
-    markerMesh.position.set(centerX, 0.02, t / 2 + 0.025);
-    markerMesh.userData.electricalId = elec.id;
-    floorAlwaysGroup.add(markerMesh);
+    const markerGroup = new THREE.Group();
+    const markerMesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.1, ew), 0.022, 0.05), markerMat);
+    markerMesh.position.set(centerX, 0.02, t / 2 + 0.028);
+    markerGroup.add(markerMesh);
+
+    const floorHitbox = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.max(0.24, ew + 0.12), 0.06, 0.2),
+      hitboxMat.clone()
+    );
+    floorHitbox.position.set(centerX, 0.03, t / 2 + 0.06);
+    markerGroup.add(floorHitbox);
+
+    markerGroup.traverse((obj) => {
+      obj.userData.electricalId = elec.id;
+    });
+    floorAlwaysGroup.add(markerGroup);
 
     this.electricalControllers.set(elec.id, {
       elec,
@@ -1062,8 +1087,9 @@ export class RoomMesh {
   }
 
   getElectricalWorldCenter(elec) {
-    const y = ((elec.mountHeight ?? (elec.kind === 'switch' ? 110 : 40)) + (elec.height || 10) / 2) / 100;
-    return this.getFixtureWorldCenter(elec.wall, elec.offset, elec.width, y, 0.08);
+    // Position label slightly above switch/outlet so it doesn't cover the fixture itself
+    const y = ((elec.mountHeight ?? (elec.kind === 'switch' ? 110 : 40)) + (elec.height || 10)) / 100 + 0.14;
+    return this.getFixtureWorldCenter(elec.wall, elec.offset, elec.width, y, 0.12);
   }
 
   updateVisibility(camera, viewMode, cutawayEnabled) {

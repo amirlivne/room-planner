@@ -25,7 +25,7 @@ export function validateState(raw) {
   const hasExplicitElectricals = Array.isArray(raw.electricals) && (raw.electricals.length > 0 || ver >= 4);
 
   return {
-    version: 4,
+    version: 5,
     room: {
       width: Math.max(150, Math.min(1500, Number(raw.room.width) || 420)),
       length: Math.max(150, Math.min(1500, Number(raw.room.length) || 360)),
@@ -38,7 +38,7 @@ export function validateState(raw) {
     },
     viewMode: raw.viewMode === '2d' ? '2d' : '3d',
     cutawayWalls: raw.cutawayWalls ?? true,
-    showLabels: raw.showLabels ?? true,
+    showLabels: ver >= 5 ? Boolean(raw.showLabels) : false,
     doors: hasExplicitDoors
       ? raw.doors
           .filter((d) => d && ['north', 'south', 'west', 'east'].includes(d.wall))

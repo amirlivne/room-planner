@@ -179,7 +179,7 @@ export function createDefaultElectricals() {
 
 export function createDefaultState() {
   return {
-    version: 4,
+    version: 5,
     room: {
       width: 420,
       length: 360,
@@ -192,7 +192,7 @@ export function createDefaultState() {
     },
     viewMode: '3d',
     cutawayWalls: true,
-    showLabels: true,
+    showLabels: false,
     doors: createDefaultDoors(),
     windows: createDefaultWindows(),
     acs: createDefaultACs(),

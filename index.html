@@ -557,8 +557,8 @@
             <input id="toggle-cutaway" type="checkbox" checked />
           </div>
           <div class="toggle-row">
-            <label for="toggle-labels">הצג תוויות ומידות</label>
-            <input id="toggle-labels" type="checkbox" checked />
+            <label for="toggle-labels">הצג תגיות ומידות</label>
+            <input id="toggle-labels" type="checkbox" />
           </div>
         </div>
 
@@ -634,6 +634,14 @@
         </div>
 
         <div class="toolbar-divider"></div>
+
+        <button id="btn-toggle-labels" class="toolbar-btn" title="הצג / הסתר תגיות טקסט" aria-pressed="false">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+            <line x1="7" y1="7" x2="7.01" y2="7"></line>
+          </svg>
+          תגיות
+        </button>
 
         <button id="btn-reset-camera" class="toolbar-btn" title="אפס זווית מצלמה">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -955,25 +963,29 @@
           </div>
         </div>
 
-        <div class="field-row-3">
+        <div class="field-row-2">
           <div class="field">
-            <label for="elec-insp-width">רוחב</label>
+            <label for="elec-insp-width">רוחב (ס״מ)</label>
             <input id="elec-insp-width" type="number" min="4" max="60" step="1" />
           </div>
           <div class="field">
-            <label for="elec-insp-height">גובה</label>
+            <label for="elec-insp-height">גובה (ס״מ)</label>
             <input id="elec-insp-height" type="number" min="4" max="60" step="1" />
-          </div>
-          <div class="field">
-            <label for="elec-insp-mount">מהרצפה</label>
-            <input id="elec-insp-mount" type="number" min="5" max="450" step="5" />
           </div>
         </div>
 
         <div class="field">
           <div class="slider-header">
-            <label for="elec-insp-offset-slider">מיקום בקיר</label>
-            <span class="badge" id="elec-insp-offset-badge">132 ס״מ</span>
+            <label for="elec-insp-mount-slider">גובה מהרצפה <span class="unit">ס״מ</span></label>
+            <input id="elec-insp-mount" class="inline-num" type="number" min="5" max="450" step="5" />
+          </div>
+          <input id="elec-insp-mount-slider" type="range" min="5" max="245" step="5" />
+        </div>
+
+        <div class="field">
+          <div class="slider-header">
+            <label for="elec-insp-offset-slider">מיקום בקיר <span class="unit">ס״מ</span></label>
+            <input id="elec-insp-offset" class="inline-num" type="number" min="0" max="350" step="2" />
           </div>
           <input id="elec-insp-offset-slider" type="range" min="0" max="350" step="2" />
         </div>

@@ -347,10 +347,11 @@ class RoomPlannerApp {
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const hits = this.raycaster.intersectObjects(this.furnitureRoot.children, true);
     for (const hit of hits) {
+      if (hit.object.userData && hit.object.userData.isClearanceZone) continue;
       let obj = hit.object;
       while (obj) {
         if (obj.userData && obj.userData.furnitureId) {
-          return { id: obj.userData.furnitureId, point: hit.point };
+          return { id: obj.userData.furnitureId, point: hit.point, distance: hit.distance };
         }
         obj = obj.parent;
       }
@@ -361,6 +362,7 @@ class RoomPlannerApp {
   raycastFixture() {
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const hits = this.raycaster.intersectObjects(this.roomMesh.group.children, true);
+    let bestFixture = null;
     for (const hit of hits) {
       if (!hit.object.visible) continue;
       let vis = true;
@@ -378,10 +380,17 @@ class RoomPlannerApp {
         p = p.parent;
       }
       if (vis && found) {
-        return { ...found, point: hit.point };
+        const candidate = { ...found, point: hit.point, distance: hit.distance };
+        // Give switches/outlets slight priority if a ray hits both a nearby door/wall arc and an electrical hitbox
+        if (found.kind === 'electrical') {
+          return candidate;
+        }
+        if (!bestFixture) {
+          bestFixture = candidate;
+        }
       }
     }
-    return null;
+    return bestFixture;
   }
 
   raycastFloor() {
@@ -394,27 +403,37 @@ class RoomPlannerApp {
     if (event.button !== 0) return;
     this.updatePointerNDC(event);
 
-    const hit = this.raycastFurniture();
-    if (!hit) {
-      const fixHit = this.raycastFixture();
-      if (fixHit) {
-        if (fixHit.kind === 'door') {
-          this.selectDoor(fixHit.id);
-          this.toggleDoorOpen(fixHit.id);
-        } else if (fixHit.kind === 'window') {
-          this.selectWindow(fixHit.id);
-        } else if (fixHit.kind === 'ac') {
-          this.selectAC(fixHit.id);
-        } else if (fixHit.kind === 'air-filter') {
-          this.selectAirFilter(fixHit.id);
-        } else if (fixHit.kind === 'electrical') {
-          this.selectElectrical(fixHit.id);
-        }
-        return;
+    const furnHit = this.raycastFurniture();
+    const fixHit = this.raycastFixture();
+
+    // Pick whichever target is closer to the camera (with slight priority for small switches/outlets)
+    const preferFixture =
+      fixHit &&
+      (!furnHit ||
+        fixHit.distance < furnHit.distance + (fixHit.kind === 'electrical' ? 0.35 : 0));
+
+    if (preferFixture) {
+      if (fixHit.kind === 'door') {
+        this.selectDoor(fixHit.id);
+        this.toggleDoorOpen(fixHit.id);
+      } else if (fixHit.kind === 'window') {
+        this.selectWindow(fixHit.id);
+      } else if (fixHit.kind === 'ac') {
+        this.selectAC(fixHit.id);
+      } else if (fixHit.kind === 'air-filter') {
+        this.selectAirFilter(fixHit.id);
+      } else if (fixHit.kind === 'electrical') {
+        this.selectElectrical(fixHit.id);
       }
+      return;
+    }
+
+    if (!furnHit) {
       this.clearAllSelections();
       return;
     }
+
+    const hit = furnHit;
 
     const floorPt = this.raycastFloor();
     if (!floorPt) return;
@@ -1222,11 +1241,21 @@ class RoomPlannerApp {
       this.persistAutosave();
     });
 
-    document.getElementById('toggle-labels').addEventListener('change', (e) => {
-      this.state.showLabels = e.target.checked;
+    const setShowLabels = (show) => {
+      this.state.showLabels = Boolean(show);
+      document.getElementById('toggle-labels').checked = this.state.showLabels;
+      const btnLabels = document.getElementById('btn-toggle-labels');
+      btnLabels.classList.toggle('active', this.state.showLabels);
+      btnLabels.setAttribute('aria-pressed', String(this.state.showLabels));
       this.labelOverlay.classList.toggle('hidden', !this.state.showLabels);
+      if (!this.state.showLabels) {
+        this.labelOverlay.innerHTML = '';
+      }
       this.persistAutosave();
-    });
+    };
+
+    document.getElementById('toggle-labels').addEventListener('change', (e) => setShowLabels(e.target.checked));
+    document.getElementById('btn-toggle-labels').addEventListener('click', () => setShowLabels(!this.state.showLabels));
 
     // Synchronized Floor Grid Controls (Sidebar + Bottom Bar Scrollbar)
     const setGridVisible = (vis) => {
@@ -1645,26 +1674,48 @@ class RoomPlannerApp {
       this.persistAutosave();
     });
 
-    const onElectricalInspectorEdit = () => {
+    const onElectricalInspectorEdit = (source = 'field') => {
       const el = this.state.electricals.find((x) => x.id === this.selectedElectricalId);
       if (!el) return;
       el.kind = document.getElementById('elec-insp-kind').value === 'switch' ? 'switch' : 'outlet';
       el.wall = document.getElementById('elec-insp-wall').value;
-      el.width = Number(document.getElementById('elec-insp-width').value) || el.width;
-      el.height = Number(document.getElementById('elec-insp-height').value) || el.height;
-      el.mountHeight = Number(document.getElementById('elec-insp-mount').value ?? el.mountHeight);
-      el.offset = Number(document.getElementById('elec-insp-offset-slider').value) || 0;
+
+      const wVal = Number(document.getElementById('elec-insp-width').value);
+      const hVal = Number(document.getElementById('elec-insp-height').value);
+      if (Number.isFinite(wVal) && wVal >= 4) el.width = wVal;
+      if (Number.isFinite(hVal) && hVal >= 4) el.height = hVal;
+
+      if (source === 'mount-slider') {
+        el.mountHeight = Number(document.getElementById('elec-insp-mount-slider').value) || el.mountHeight;
+        document.getElementById('elec-insp-mount').value = el.mountHeight;
+      } else {
+        const mVal = Number(document.getElementById('elec-insp-mount').value);
+        if (Number.isFinite(mVal) && mVal >= 5) el.mountHeight = mVal;
+      }
+
+      if (source === 'offset-slider') {
+        el.offset = Number(document.getElementById('elec-insp-offset-slider').value) || 0;
+        document.getElementById('elec-insp-offset').value = el.offset;
+      } else {
+        const oVal = Number(document.getElementById('elec-insp-offset').value);
+        if (Number.isFinite(oVal) && oVal >= 0) el.offset = oVal;
+      }
 
       this.rebuildRoomWithDoors();
-      this.syncElectricalInspector();
+      this.syncElectricalInspector(source);
       this.renderElectricalList();
       this.persistAutosave();
     };
 
-    ['elec-insp-kind', 'elec-insp-wall', 'elec-insp-width', 'elec-insp-height', 'elec-insp-mount'].forEach((id) =>
-      document.getElementById(id).addEventListener('change', onElectricalInspectorEdit)
+    ['elec-insp-kind', 'elec-insp-wall'].forEach((id) =>
+      document.getElementById(id).addEventListener('change', () => onElectricalInspectorEdit('select'))
     );
-    document.getElementById('elec-insp-offset-slider').addEventListener('input', onElectricalInspectorEdit);
+    ['elec-insp-width', 'elec-insp-height', 'elec-insp-mount', 'elec-insp-offset'].forEach((id) => {
+      document.getElementById(id).addEventListener('input', () => onElectricalInspectorEdit('number'));
+      document.getElementById(id).addEventListener('change', () => onElectricalInspectorEdit('field'));
+    });
+    document.getElementById('elec-insp-mount-slider').addEventListener('input', () => onElectricalInspectorEdit('mount-slider'));
+    document.getElementById('elec-insp-offset-slider').addEventListener('input', () => onElectricalInspectorEdit('offset-slider'));
 
     // Snapshots Tab
     document.getElementById('snapshot-form').addEventListener('submit', (e) => {
@@ -1834,7 +1885,13 @@ class RoomPlannerApp {
     document.getElementById('room-height').value = this.state.room.height;
     document.getElementById('toggle-cutaway').checked = this.state.cutawayWalls;
     document.getElementById('toggle-labels').checked = this.state.showLabels;
+    const btnLabels = document.getElementById('btn-toggle-labels');
+    btnLabels.classList.toggle('active', this.state.showLabels);
+    btnLabels.setAttribute('aria-pressed', String(this.state.showLabels));
     this.labelOverlay.classList.toggle('hidden', !this.state.showLabels);
+    if (!this.state.showLabels) {
+      this.labelOverlay.innerHTML = '';
+    }
 
     document.getElementById('toggle-grid').checked = this.state.grid.visible;
     document.getElementById('toggle-grid-quick').checked = this.state.grid.visible;
@@ -2250,7 +2307,7 @@ class RoomPlannerApp {
     }
   }
 
-  syncElectricalInspector() {
+  syncElectricalInspector(source = null) {
     const insp = document.getElementById('electrical-inspector');
     const el = this.state.electricals.find((x) => x.id === this.selectedElectricalId);
     if (!el) {
@@ -2264,16 +2321,25 @@ class RoomPlannerApp {
     if (document.activeElement !== nameInput) nameInput.value = el.name;
     document.getElementById('elec-insp-kind').value = el.kind;
     document.getElementById('elec-insp-wall').value = el.wall;
-    document.getElementById('elec-insp-width').value = el.width;
-    document.getElementById('elec-insp-height').value = el.height;
-    document.getElementById('elec-insp-mount').value = el.mountHeight;
+
+    if (source !== 'number') {
+      document.getElementById('elec-insp-width').value = el.width;
+      document.getElementById('elec-insp-height').value = el.height;
+      document.getElementById('elec-insp-mount').value = el.mountHeight;
+      document.getElementById('elec-insp-offset').value = el.offset;
+    }
+
+    const maxMount = Math.max(10, this.state.room.height - el.height - 2);
+    const mountSlider = document.getElementById('elec-insp-mount-slider');
+    mountSlider.max = String(maxMount);
+    mountSlider.value = String(el.mountHeight);
 
     const wallLen = getWallLengthCm(el.wall, this.state.room);
     const maxOffset = Math.max(0, wallLen - el.width);
-    const slider = document.getElementById('elec-insp-offset-slider');
-    slider.max = String(maxOffset);
-    slider.value = String(el.offset);
-    document.getElementById('elec-insp-offset-badge').textContent = `${el.offset} ס״מ`;
+    const offsetSlider = document.getElementById('elec-insp-offset-slider');
+    offsetSlider.max = String(maxOffset);
+    offsetSlider.value = String(el.offset);
+    document.getElementById('elec-insp-offset').max = String(maxOffset);
   }
 
   renderDoorList() {

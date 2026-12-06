@@ -813,6 +813,11 @@ input[type="range"] {
   background: rgba(15, 23, 42, 0.06);
 }
 
+.toolbar-btn.active {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
 .status-pill {
   display: inline-flex;
   align-items: center;
