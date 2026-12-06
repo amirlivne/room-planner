@@ -108,9 +108,38 @@ export function createDefaultDoors() {
   ];
 }
 
+export function createDefaultWindows() {
+  return [
+    {
+      id: 'demo-window-1',
+      name: 'חלון ראשי',
+      wall: 'north',
+      width: 140,
+      height: 115,
+      sillHeight: 90,
+      offset: 135,
+    },
+  ];
+}
+
+export function createDefaultACs() {
+  return [
+    {
+      id: 'demo-ac-1',
+      name: 'מזגן עילי',
+      wall: 'north',
+      width: 75,
+      height: 26,
+      depth: 20,
+      mountHeight: 220,
+      offset: 165,
+    },
+  ];
+}
+
 export function createDefaultState() {
   return {
-    version: 2,
+    version: 3,
     room: {
       width: 420,
       length: 360,
@@ -125,6 +154,8 @@ export function createDefaultState() {
     cutawayWalls: true,
     showLabels: true,
     doors: createDefaultDoors(),
+    windows: createDefaultWindows(),
+    acs: createDefaultACs(),
     items: [
       {
         id: 'demo-kids-bed',

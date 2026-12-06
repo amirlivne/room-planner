@@ -1,4 +1,4 @@
-import { createDefaultDoors } from './config.js';
+import { createDefaultDoors, createDefaultWindows, createDefaultACs } from './config.js';
 
 const AUTOSAVE_KEY = 'room_planner_autosave_v1';
 const SNAPSHOTS_KEY = 'room_planner_snapshots_v1';
@@ -11,9 +11,13 @@ export function validateState(raw) {
   if (!raw || typeof raw !== 'object' || !raw.room || !Array.isArray(raw.items)) {
     return null;
   }
-  const hasExplicitDoors = Array.isArray(raw.doors) && (raw.doors.length > 0 || (raw.version || 1) >= 2);
+  const ver = raw.version || 1;
+  const hasExplicitDoors = Array.isArray(raw.doors) && (raw.doors.length > 0 || ver >= 2);
+  const hasExplicitWindows = Array.isArray(raw.windows) && (raw.windows.length > 0 || ver >= 3);
+  const hasExplicitACs = Array.isArray(raw.acs) && (raw.acs.length > 0 || ver >= 3);
+
   return {
-    version: 2,
+    version: 3,
     room: {
       width: Math.max(150, Math.min(1500, Number(raw.room.width) || 420)),
       length: Math.max(150, Math.min(1500, Number(raw.room.length) || 360)),
@@ -43,6 +47,33 @@ export function validateState(raw) {
             isOpen: Boolean(d.isOpen),
           }))
       : createDefaultDoors(),
+    windows: hasExplicitWindows
+      ? raw.windows
+          .filter((w) => w && ['north', 'south', 'west', 'east'].includes(w.wall))
+          .map((w, idx) => ({
+            id: String(w.id || `win-${Date.now()}-${idx}`),
+            name: String(w.name || 'חלון').slice(0, 36),
+            wall: w.wall,
+            width: Math.max(40, Math.min(400, Number(w.width) || 140)),
+            height: Math.max(40, Math.min(260, Number(w.height) || 115)),
+            sillHeight: Math.max(15, Math.min(220, Number(w.sillHeight ?? 90))),
+            offset: Math.max(0, Number(w.offset) || 0),
+          }))
+      : createDefaultWindows(),
+    acs: hasExplicitACs
+      ? raw.acs
+          .filter((a) => a && ['north', 'south', 'west', 'east'].includes(a.wall))
+          .map((a, idx) => ({
+            id: String(a.id || `ac-${Date.now()}-${idx}`),
+            name: String(a.name || 'מזגן').slice(0, 36),
+            wall: a.wall,
+            width: Math.max(50, Math.min(180, Number(a.width) || 75)),
+            height: Math.max(18, Math.min(60, Number(a.height) || 26)),
+            depth: Math.max(14, Math.min(45, Number(a.depth) || 20)),
+            mountHeight: Math.max(120, Math.min(450, Number(a.mountHeight ?? 220))),
+            offset: Math.max(0, Number(a.offset) || 0),
+          }))
+      : createDefaultACs(),
     items: raw.items
       .filter((it) => it && ['desk', 'cabinet', 'kids-bed', 'sofa-bed', 'custom'].includes(it.type))
       .map((it, idx) => ({

@@ -137,6 +137,48 @@ html, body {
   grid-template-columns: repeat(4, 1fr);
 }
 
+.sub-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  padding: 4px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+
+.sub-tab {
+  border: none;
+  background: transparent;
+  padding: 7px 4px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.sub-tab:hover {
+  color: var(--text);
+}
+
+.sub-tab.active {
+  background: var(--surface-solid);
+  color: var(--primary);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+
+.fixture-panel {
+  display: none;
+}
+
+.fixture-panel.active {
+  display: block;
+}
+
 .inline-num {
   width: 70px !important;
   padding: 4px 6px !important;

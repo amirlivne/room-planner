@@ -53,7 +53,7 @@ function createWoodFloorTexture() {
   return tex;
 }
 
-function createSwingArc(radius, startAngle, endAngle, color = 0x2563eb) {
+function createSwingArc(radius, startAngle, endAngle, color = 0x0d9488) {
   const segments = 28;
   const pts = [];
   for (let i = 0; i <= segments; i++) {
@@ -67,7 +67,7 @@ function createSwingArc(radius, startAngle, endAngle, color = 0x2563eb) {
     dashSize: 0.06,
     gapSize: 0.04,
     transparent: true,
-    opacity: 0.8,
+    opacity: 0.85,
   });
   const line = new THREE.Line(geo, mat);
   line.computeLineDistances();
@@ -79,10 +79,6 @@ export function getWallLengthCm(wall, room) {
 }
 
 export function getWallTransform(wall, roomWidthM, roomLengthM, t = 0.12) {
-  // Local space of every wall:
-  // +X runs along the interior wall length [-wallLen/2 .. +wallLen/2]
-  // +Z points INWARD into the room
-  // +Y points UP
   switch (wall) {
     case 'north':
       return {
@@ -124,18 +120,21 @@ export class RoomMesh {
     this.floorTexture = createWoodFloorTexture();
     this.floorMesh = null;
     this.walls = {};
-    this.doorControllers = new Map(); // doorId -> controller
+    this.doorControllers = new Map();
+    this.windowControllers = new Map();
+    this.acControllers = new Map();
     this.dimensions = { width: 4.2, length: 3.6, height: 2.6 };
     this.wallThickness = 0.12;
   }
 
-  build(widthCm, lengthCm, heightCm, doors = []) {
-    // Preserve current openProgress for smooth rebuilds while sliding
+  build(widthCm, lengthCm, heightCm, doors = [], windows = [], acs = []) {
     const prevProgress = new Map();
     for (const [id, ctrl] of this.doorControllers.entries()) {
       prevProgress.set(id, ctrl.openProgress);
     }
     this.doorControllers.clear();
+    this.windowControllers.clear();
+    this.acControllers.clear();
 
     while (this.group.children.length > 0) {
       const child = this.group.children.pop();
@@ -177,7 +176,7 @@ export class RoomMesh {
     borderLine.position.y = 0.004;
     this.group.add(borderLine);
 
-    // 4 Corner pillars so walls join cleanly at outer corners
+    // 4 Corner pillars
     const cornerWallMat = new THREE.MeshStandardMaterial({ color: 0xf6f7f9, roughness: 0.88, metalness: 0.02 });
     const cornerCapMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6, metalness: 0.08 });
     const cornerCoords = [
@@ -200,29 +199,31 @@ export class RoomMesh {
       this.cornerPillars.push({ group: colGroup, x: cx, z: cz });
     }
 
-    // Group doors by wall
     const doorsByWall = { north: [], south: [], west: [], east: [] };
-    for (const door of doors) {
-      if (doorsByWall[door.wall]) {
-        doorsByWall[door.wall].push(door);
-      }
-    }
+    for (const d of doors) if (doorsByWall[d.wall]) doorsByWall[d.wall].push(d);
 
-    // Build all 4 walls with real cutouts for doors
+    const windowsByWall = { north: [], south: [], west: [], east: [] };
+    for (const win of windows) if (windowsByWall[win.wall]) windowsByWall[win.wall].push(win);
+
+    const acsByWall = { north: [], south: [], west: [], east: [] };
+    for (const ac of acs) if (acsByWall[ac.wall]) acsByWall[ac.wall].push(ac);
+
     this.walls = {};
     for (const wallId of ['north', 'south', 'west', 'east']) {
-      this.walls[wallId] = this.buildWallWithDoors(
+      this.walls[wallId] = this.buildWallWithFixtures(
         wallId,
         w,
         l,
         h,
         doorsByWall[wallId],
+        windowsByWall[wallId],
+        acsByWall[wallId],
         prevProgress
       );
     }
   }
 
-  buildWallWithDoors(wallId, roomW, roomL, h, wallDoors, prevProgress) {
+  buildWallWithFixtures(wallId, roomW, roomL, h, wallDoors, wallWindows, wallAcs, prevProgress) {
     const t = this.wallThickness;
     const tf = getWallTransform(wallId, roomW, roomL, t);
     const wallLen = tf.wallLenM;
@@ -239,23 +240,29 @@ export class RoomMesh {
 
     const fullGroup = new THREE.Group();
     const curbGroup = new THREE.Group();
-    const doorFloorGroup = new THREE.Group(); // Always visible even when wall is cut away!
+    const floorAlwaysGroup = new THREE.Group();
 
     const bbH = 0.09;
     const bbD = 0.016;
     const curbH = 0.07;
 
-    // Normalize and sort doors along wall [0 .. wallLen]
-    const sortedDoors = [...wallDoors]
-      .map((d) => {
-        const dw = Math.min(wallLen - 0.1, Math.max(0.4, d.width / 100));
-        const dh = Math.min(h - 0.05, Math.max(1.2, d.height / 100));
-        const start = Math.max(0, Math.min(wallLen - dw, (d.offset || 0) / 100));
-        return { raw: d, dw, dh, start, end: start + dw };
-      })
-      .sort((a, b) => a.start - b.start);
+    // Combine wall cutouts (doors + windows) and sort left-to-right along wall
+    const openings = [];
+    for (const d of wallDoors) {
+      const dw = Math.min(wallLen - 0.1, Math.max(0.4, d.width / 100));
+      const dh = Math.min(h - 0.05, Math.max(1.2, d.height / 100));
+      const start = Math.max(0, Math.min(wallLen - dw, (d.offset || 0) / 100));
+      openings.push({ kind: 'door', raw: d, w: dw, h: dh, sill: 0, start, end: start + dw });
+    }
+    for (const win of wallWindows) {
+      const ww = Math.min(wallLen - 0.1, Math.max(0.4, win.width / 100));
+      const wh = Math.min(h - 0.3, Math.max(0.4, win.height / 100));
+      const sill = Math.max(0.15, Math.min(h - wh - 0.05, (win.sillHeight ?? 90) / 100));
+      const start = Math.max(0, Math.min(wallLen - ww, (win.offset || 0) / 100));
+      openings.push({ kind: 'window', raw: win, w: ww, h: wh, sill, start, end: start + ww });
+    }
+    openings.sort((a, b) => a.start - b.start);
 
-    // Helper to add a solid full-height wall segment spanning [s0, s1] in [0..wallLen]
     const addSolidSegment = (s0, s1) => {
       const segLen = s1 - s0;
       if (segLen < 0.005) return;
@@ -275,7 +282,6 @@ export class RoomMesh {
       bb.position.set(localX, bbH / 2, t / 2 + bbD / 2);
       fullGroup.add(bb);
 
-      // Cutaway curb segment (leaves gap at doorway!)
       const curb = new THREE.Mesh(new THREE.BoxGeometry(segLen, curbH, t), curbMat.clone());
       curb.position.set(localX, curbH / 2, 0);
       curb.receiveShadow = true;
@@ -283,33 +289,74 @@ export class RoomMesh {
     };
 
     let cursor = 0;
-    for (const dInfo of sortedDoors) {
-      const s0 = Math.max(cursor, dInfo.start);
-      const s1 = Math.max(s0, dInfo.end);
+    for (const op of openings) {
+      const s0 = Math.max(cursor, op.start);
+      const s1 = Math.max(s0, op.end);
       if (s0 > cursor) {
         addSolidSegment(cursor, s0);
       }
 
-      // Header/lintel above the doorway
       const actualW = s1 - s0;
       if (actualW > 0.05) {
         const localCenterX = -wallLen / 2 + (s0 + s1) / 2;
-        const headerH = h - dInfo.dh;
-        if (headerH > 0.01) {
-          const header = new THREE.Mesh(new THREE.BoxGeometry(actualW, headerH, t), wallMat.clone());
-          header.position.set(localCenterX, dInfo.dh + headerH / 2, 0);
-          header.castShadow = true;
-          header.receiveShadow = true;
-          fullGroup.add(header);
+
+        if (op.kind === 'door') {
+          const headerH = h - op.h;
+          if (headerH > 0.01) {
+            const header = new THREE.Mesh(new THREE.BoxGeometry(actualW, headerH, t), wallMat.clone());
+            header.position.set(localCenterX, op.h + headerH / 2, 0);
+            header.castShadow = true;
+            header.receiveShadow = true;
+            fullGroup.add(header);
+          }
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(actualW + 0.002, 0.025, t + 0.002), wallCapMat.clone());
+          cap.position.set(localCenterX, h + 0.0125, 0);
+          fullGroup.add(cap);
+
+          this.buildDoorAssembly(op.raw, -wallLen / 2 + s0, actualW, op.h, fullGroup, floorAlwaysGroup, prevProgress);
+        } else if (op.kind === 'window') {
+          // Wall below window sill (with baseboard)
+          if (op.sill > 0.01) {
+            const lowerWall = new THREE.Mesh(new THREE.BoxGeometry(actualW, op.sill, t), wallMat.clone());
+            lowerWall.position.set(localCenterX, op.sill / 2, 0);
+            lowerWall.castShadow = true;
+            lowerWall.receiveShadow = true;
+            fullGroup.add(lowerWall);
+
+            const bb = new THREE.Mesh(new THREE.BoxGeometry(actualW, bbH, bbD), baseboardMat.clone());
+            bb.position.set(localCenterX, bbH / 2, t / 2 + bbD / 2);
+            fullGroup.add(bb);
+          }
+
+          // Wall above window top
+          const topY = op.sill + op.h;
+          const headerH = h - topY;
+          if (headerH > 0.01) {
+            const header = new THREE.Mesh(new THREE.BoxGeometry(actualW, headerH, t), wallMat.clone());
+            header.position.set(localCenterX, topY + headerH / 2, 0);
+            header.castShadow = true;
+            header.receiveShadow = true;
+            fullGroup.add(header);
+          }
+
+          // Blue architectural window strip on wall top cap (clearly visible in 2D!)
+          const winCapMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.45 });
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(actualW + 0.002, 0.032, t + 0.01), winCapMat);
+          cap.position.set(localCenterX, h + 0.016, 0);
+          cap.userData.windowId = op.raw.id;
+          fullGroup.add(cap);
+
+          // Curb shows subtle blue window marker in 3D cutaway mode
+          const curb = new THREE.Mesh(
+            new THREE.BoxGeometry(actualW, curbH, t),
+            new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.5 })
+          );
+          curb.position.set(localCenterX, curbH / 2, 0);
+          curb.userData.windowId = op.raw.id;
+          curbGroup.add(curb);
+
+          this.buildWindowAssembly(op.raw, -wallLen / 2 + s0, actualW, op.h, op.sill, fullGroup);
         }
-
-        // Top cap continues across wall header
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(actualW + 0.002, 0.025, t + 0.002), wallCapMat.clone());
-        cap.position.set(localCenterX, h + 0.0125, 0);
-        fullGroup.add(cap);
-
-        // Build detailed 3D door frame + animated door leaf + floor swing arc
-        this.buildDoorAssembly(dInfo.raw, -wallLen / 2 + s0, actualW, dInfo.dh, fullGroup, doorFloorGroup, prevProgress);
       }
 
       cursor = Math.max(cursor, s1);
@@ -319,22 +366,30 @@ export class RoomMesh {
       addSolidSegment(cursor, wallLen);
     }
 
+    // Build wall-mounted ACs on this wall (mounted flush on interior face, independent of cutouts!)
+    for (const ac of wallAcs) {
+      this.buildACAssembly(ac, wallLen, h, fullGroup, floorAlwaysGroup);
+    }
+
     curbGroup.visible = false;
-    container.add(fullGroup, curbGroup, doorFloorGroup);
+    container.add(fullGroup, curbGroup, floorAlwaysGroup);
     this.group.add(container);
 
     return {
       container,
       fullGroup,
       curbGroup,
-      doorFloorGroup,
+      floorAlwaysGroup,
       inwardNormal: tf.inwardNormal,
       pos: tf.pos.clone(),
       wallId,
     };
   }
 
-  buildDoorAssembly(door, x0, dw, dh, fullGroup, doorFloorGroup, prevProgress) {
+  // =========================================================================
+  // Door Assembly (Warm Wood + Unified Green Opening Zone / Red on Collision)
+  // =========================================================================
+  buildDoorAssembly(door, x0, dw, dh, fullGroup, floorAlwaysGroup, prevProgress) {
     const t = this.wallThickness;
     const frameT = 0.04;
     const frameDepth = t + 0.024;
@@ -352,7 +407,6 @@ export class RoomMesh {
     const handleMat = new THREE.MeshStandardMaterial({ color: 0xd4a34a, roughness: 0.28, metalness: 0.85 });
     const thresholdMat = new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.52 });
 
-    // Door frame jambs & top header (inside fullGroup so it hides cleanly on cutaway)
     const frameGroup = new THREE.Group();
     const jambL = new THREE.Mesh(new THREE.BoxGeometry(frameT, dh, frameDepth), frameMat);
     jambL.position.set(x0 + frameT / 2, dh / 2, 0);
@@ -365,7 +419,6 @@ export class RoomMesh {
     jambTop.castShadow = true;
     frameGroup.add(jambL, jambR, jambTop);
 
-    // Animated Door Leaf (pivots around hinge edge)
     const isLeft = door.hinge !== 'right';
     const isInward = door.openDir !== 'outward';
     const hingeX = isLeft ? x0 + frameT : x0 + dw - frameT;
@@ -381,7 +434,6 @@ export class RoomMesh {
     leafMesh.receiveShadow = true;
     leafPivot.add(leafMesh);
 
-    // Subtle recessed decorative panel accents on both sides of the door leaf
     const pW = Math.max(0.15, leafW - 0.18);
     const upperPanel = new THREE.Mesh(new THREE.BoxGeometry(pW, leafH * 0.38, leafT + 0.006), panelMat);
     upperPanel.position.set(dirX * (leafW / 2), leafH * 0.2, 0);
@@ -389,9 +441,8 @@ export class RoomMesh {
     lowerPanel.position.set(dirX * (leafW / 2), -leafH * 0.24, 0);
     leafPivot.add(upperPanel, lowerPanel);
 
-    // Door lever handles on both sides
     const handleX = dirX * (leafW - 0.09);
-    const handleY = Math.min(0, -leafH / 2 + 1.0); // ~1.0m from floor
+    const handleY = Math.min(0, -leafH / 2 + 1.0);
     const spindle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, leafT + 0.09, 10), handleMat);
     spindle.rotation.x = Math.PI / 2;
     spindle.position.set(handleX, handleY, 0);
@@ -408,13 +459,12 @@ export class RoomMesh {
     });
     fullGroup.add(frameGroup);
 
-    // Floor threshold + architectural swing arc + filled sector (always visible in 2D & 3D cutaway!)
+    // Floor threshold + unified GREEN opening zone (turns RED when blocked!)
     const floorVisual = new THREE.Group();
     const threshold = new THREE.Mesh(new THREE.BoxGeometry(dw, 0.014, t + 0.02), thresholdMat);
     threshold.position.set(x0 + dw / 2, 0.007, 0);
     floorVisual.add(threshold);
 
-    // Swing arc & translucent quarter-circle sweep on the floor
     const arcZ = isInward ? t / 2 : -t / 2;
     const arcOriginX = isLeft ? x0 : x0 + dw;
     let startA, endA;
@@ -432,11 +482,10 @@ export class RoomMesh {
       endA = (3 * Math.PI) / 2;
     }
 
-    const arcLine = createSwingArc(dw, startA, endA, 0x2563eb);
-    arcLine.position.set(arcOriginX, 0.014, arcZ);
+    const arcLine = createSwingArc(dw, startA, endA, 0x0d9488);
+    arcLine.position.set(arcOriginX, 0.015, arcZ);
     floorVisual.add(arcLine);
 
-    // Translucent quarter-disc floor sweep
     const sectorShape = new THREE.Shape();
     sectorShape.moveTo(0, 0);
     const segs = 24;
@@ -447,18 +496,17 @@ export class RoomMesh {
     sectorShape.lineTo(0, 0);
     const sectorGeo = new THREE.ShapeGeometry(sectorShape);
     const sectorMat = new THREE.MeshBasicMaterial({
-      color: 0x2563eb,
+      color: 0x0d9488,
       transparent: true,
-      opacity: 0.1,
+      opacity: 0.12,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     const sectorMesh = new THREE.Mesh(sectorGeo, sectorMat);
     sectorMesh.rotation.x = -Math.PI / 2;
-    sectorMesh.position.set(arcOriginX, 0.011, arcZ);
+    sectorMesh.position.set(arcOriginX, 0.012, arcZ);
     floorVisual.add(sectorMesh);
 
-    // 2D/Cutaway floor leaf indicator line (shows door clearly in 2D and cutaway mode)
     const floorLeafPivot = new THREE.Group();
     floorLeafPivot.position.set(arcOriginX, 0.018, arcZ);
     const floorLeafBar = new THREE.Mesh(
@@ -472,7 +520,7 @@ export class RoomMesh {
     floorVisual.traverse((obj) => {
       obj.userData.doorId = door.id;
     });
-    doorFloorGroup.add(floorVisual);
+    floorAlwaysGroup.add(floorVisual);
 
     const openProgress = prevProgress.has(door.id) ? prevProgress.get(door.id) : door.isOpen ? 1 : 0;
     const ctrl = {
@@ -492,11 +540,174 @@ export class RoomMesh {
     this.doorControllers.set(door.id, ctrl);
   }
 
+  // =========================================================================
+  // Window Assembly (Dark Aluminum Frame, Double-Pane Glass, Interior Sill)
+  // =========================================================================
+  buildWindowAssembly(win, x0, ww, wh, sill, fullGroup) {
+    const t = this.wallThickness;
+    const frameT = 0.045;
+    const frameDepth = t + 0.018;
+    const centerX = x0 + ww / 2;
+    const centerY = sill + wh / 2;
+
+    const frameMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.42,
+      metalness: 0.35,
+    });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0xbae6fd,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.14,
+      transparent: true,
+      opacity: 0.42,
+      roughness: 0.1,
+      metalness: 0.15,
+      side: THREE.DoubleSide,
+    });
+    const sillMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      roughness: 0.4,
+      metalness: 0.05,
+    });
+
+    const winGroup = new THREE.Group();
+
+    // Outer frame rails (left, right, top, bottom)
+    const leftBar = new THREE.Mesh(new THREE.BoxGeometry(frameT, wh, frameDepth), frameMat);
+    leftBar.position.set(x0 + frameT / 2, centerY, 0);
+    const rightBar = new THREE.Mesh(new THREE.BoxGeometry(frameT, wh, frameDepth), frameMat);
+    rightBar.position.set(x0 + ww - frameT / 2, centerY, 0);
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(ww, frameT, frameDepth), frameMat);
+    topBar.position.set(centerX, sill + wh - frameT / 2, 0);
+    const botBar = new THREE.Mesh(new THREE.BoxGeometry(ww, frameT, frameDepth), frameMat);
+    botBar.position.set(centerX, sill + frameT / 2, 0);
+    winGroup.add(leftBar, rightBar, topBar, botBar);
+
+    // Center vertical mullion (double sliding window look)
+    if (ww >= 0.85) {
+      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.036, wh - frameT * 2, frameDepth * 0.72), frameMat);
+      mullion.position.set(centerX, centerY, 0);
+      winGroup.add(mullion);
+    }
+
+    // Translucent tinted glass pane
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(ww - frameT * 2, wh - frameT * 2), glassMat);
+    glass.position.set(centerX, centerY, 0);
+    winGroup.add(glass);
+
+    // Interior protruding window sill (אדן חלון)
+    const sillShelf = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.08, 0.032, t + 0.08), sillMat);
+    sillShelf.position.set(centerX, sill + 0.01, 0.025);
+    sillShelf.castShadow = true;
+    sillShelf.receiveShadow = true;
+    winGroup.add(sillShelf);
+
+    winGroup.traverse((obj) => {
+      obj.userData.windowId = win.id;
+    });
+    fullGroup.add(winGroup);
+
+    this.windowControllers.set(win.id, {
+      win,
+      frameMat,
+      glassMat,
+    });
+  }
+
+  // =========================================================================
+  // Wall-Mounted Split AC Assembly (Compact White Unit + Louver + Status LED)
+  // =========================================================================
+  buildACAssembly(ac, wallLen, roomH, fullGroup, floorAlwaysGroup) {
+    const t = this.wallThickness;
+    const aw = Math.min(wallLen - 0.1, Math.max(0.5, (ac.width || 75) / 100));
+    const ah = Math.max(0.18, Math.min(0.6, (ac.height || 26) / 100));
+    const ad = Math.max(0.14, Math.min(0.45, (ac.depth || 20) / 100));
+    const offsetM = Math.max(0, Math.min(wallLen - aw, (ac.offset || 0) / 100));
+    const mountY = Math.max(1.2, Math.min(roomH - ah - 0.03, (ac.mountHeight ?? 220) / 100));
+
+    const centerX = -wallLen / 2 + offsetM + aw / 2;
+    const centerY = mountY + ah / 2;
+    const centerZ = t / 2 + ad / 2;
+
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.35,
+      metalness: 0.08,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      roughness: 0.45,
+      metalness: 0.15,
+    });
+    const ventMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.65,
+    });
+    const ledMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+
+    const acGroup = new THREE.Group();
+
+    // Main sleek casing
+    const body = new THREE.Mesh(new THREE.BoxGeometry(aw, ah, ad), bodyMat);
+    body.position.set(centerX, centerY, centerZ);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    acGroup.add(body);
+
+    // Subtle horizontal front panel accent line
+    const frontAccent = new THREE.Mesh(new THREE.BoxGeometry(aw - 0.03, 0.012, 0.008), trimMat);
+    frontAccent.position.set(centerX, centerY + ah * 0.12, centerZ + ad / 2 + 0.004);
+    acGroup.add(frontAccent);
+
+    // Lower dark air discharge vent + angled white louver blade
+    const vent = new THREE.Mesh(new THREE.BoxGeometry(aw - 0.08, ah * 0.22, 0.02), ventMat);
+    vent.position.set(centerX, mountY + ah * 0.18, centerZ + ad / 2 - 0.004);
+    acGroup.add(vent);
+
+    const louver = new THREE.Mesh(new THREE.BoxGeometry(aw - 0.07, 0.014, 0.045), bodyMat);
+    louver.position.set(centerX, mountY + ah * 0.14, centerZ + ad / 2 + 0.018);
+    louver.rotation.x = 0.45;
+    acGroup.add(louver);
+
+    // Top intake grille dark strip (also makes AC crisp in 2D top-down view!)
+    const topGrille = new THREE.Mesh(new THREE.BoxGeometry(aw - 0.08, 0.01, ad * 0.55), trimMat);
+    topGrille.position.set(centerX, mountY + ah + 0.005, centerZ - ad * 0.05);
+    acGroup.add(topGrille);
+
+    // Tiny green power LED indicator on right side
+    const led = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.012, 0.008), ledMat);
+    led.position.set(centerX + aw * 0.36, centerY + ah * 0.02, centerZ + ad / 2 + 0.005);
+    acGroup.add(led);
+
+    acGroup.traverse((obj) => {
+      obj.userData.acId = ac.id;
+    });
+    fullGroup.add(acGroup);
+
+    // Subtle airflow indicator strip at wall edge (visible in 2D / cutaway so user always knows where AC is)
+    const markerGroup = new THREE.Group();
+    const acLineGeo = new THREE.EdgesGeometry(new THREE.PlaneGeometry(aw, ad));
+    const acLineMat = new THREE.LineBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.65 });
+    const acPlanRect = new THREE.LineSegments(acLineGeo, acLineMat);
+    acPlanRect.rotation.x = -Math.PI / 2;
+    acPlanRect.position.set(centerX, 0.016, centerZ);
+    markerGroup.add(acPlanRect);
+    markerGroup.traverse((obj) => {
+      obj.userData.acId = ac.id;
+    });
+    floorAlwaysGroup.add(markerGroup);
+
+    this.acControllers.set(ac.id, {
+      ac,
+      bodyMat,
+      acLineMat,
+    });
+  }
+
   applyDoorAngle(ctrl, p) {
     const t = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
     const maxAngle = (90 * Math.PI) / 180;
-    // Left hinge + inward => -90deg; Left + outward => +90deg
-    // Right hinge + inward => +90deg; Right + outward => -90deg
     let sign = 1;
     if (ctrl.isLeft && ctrl.isInward) sign = -1;
     else if (ctrl.isLeft && !ctrl.isInward) sign = 1;
@@ -516,17 +727,31 @@ export class RoomMesh {
 
     if (ctrl.isColliding) {
       ctrl.sectorMat.color.setHex(0xdc2626);
-      ctrl.sectorMat.opacity = 0.24;
+      ctrl.sectorMat.opacity = 0.44;
       ctrl.arcMat.color.setHex(0xdc2626);
     } else if (ctrl.isSelected) {
-      ctrl.sectorMat.color.setHex(0x2563eb);
-      ctrl.sectorMat.opacity = 0.2;
-      ctrl.arcMat.color.setHex(0x1d4ed8);
+      ctrl.sectorMat.color.setHex(0x0d9488);
+      ctrl.sectorMat.opacity = 0.24;
+      ctrl.arcMat.color.setHex(0x0f766e);
     } else {
-      ctrl.sectorMat.color.setHex(0x2563eb);
-      ctrl.sectorMat.opacity = ctrl.door.isOpen ? 0.14 : 0.08;
-      ctrl.arcMat.color.setHex(0x2563eb);
+      ctrl.sectorMat.color.setHex(0x0d9488);
+      ctrl.sectorMat.opacity = ctrl.door.isOpen ? 0.2 : 0.12;
+      ctrl.arcMat.color.setHex(0x0d9488);
     }
+  }
+
+  setWindowSelected(windowId, selected) {
+    const ctrl = this.windowControllers.get(windowId);
+    if (!ctrl) return;
+    ctrl.frameMat.color.setHex(selected ? 0x2563eb : 0x334155);
+    ctrl.glassMat.opacity = selected ? 0.62 : 0.42;
+  }
+
+  setACSelected(acId, selected) {
+    const ctrl = this.acControllers.get(acId);
+    if (!ctrl) return;
+    ctrl.bodyMat.color.setHex(selected ? 0xe0f2fe : 0xffffff);
+    ctrl.acLineMat.color.setHex(selected ? 0x2563eb : 0x0284c7);
   }
 
   updateDoors(dt) {
@@ -544,16 +769,28 @@ export class RoomMesh {
     }
   }
 
-  getDoorWorldCenter(door) {
+  getFixtureWorldCenter(wall, offsetCm, widthCm, yMeters, inwardZ = 0.08) {
     const w = this.dimensions.width;
     const l = this.dimensions.length;
-    const tf = getWallTransform(door.wall, w, l, this.wallThickness);
-    const dw = door.width / 100;
-    const offsetM = (door.offset || 0) / 100;
-    const localX = -tf.wallLenM / 2 + offsetM + dw / 2;
-    const local = new THREE.Vector3(localX, (door.height / 100) * 0.55, 0.08);
+    const tf = getWallTransform(wall, w, l, this.wallThickness);
+    const localX = -tf.wallLenM / 2 + (offsetCm || 0) / 100 + widthCm / 200;
+    const local = new THREE.Vector3(localX, yMeters, inwardZ);
     local.applyAxisAngle(new THREE.Vector3(0, 1, 0), tf.rotY);
     return local.add(tf.pos);
+  }
+
+  getDoorWorldCenter(door) {
+    return this.getFixtureWorldCenter(door.wall, door.offset, door.width, (door.height / 100) * 0.52, 0.1);
+  }
+
+  getWindowWorldCenter(win) {
+    const y = ((win.sillHeight ?? 90) + win.height / 2) / 100;
+    return this.getFixtureWorldCenter(win.wall, win.offset, win.width, y, 0.12);
+  }
+
+  getACWorldCenter(ac) {
+    const y = ((ac.mountHeight ?? 220) + (ac.height || 26) / 2) / 100;
+    return this.getFixtureWorldCenter(ac.wall, ac.offset, ac.width, y, 0.22);
   }
 
   updateVisibility(camera, viewMode, cutawayEnabled) {
@@ -579,7 +816,6 @@ export class RoomMesh {
       wallVis[id] = showFull;
     }
 
-    // Show corner pillar only if at least one adjacent wall is full height
     if (this.cornerPillars && this.cornerPillars.length === 4) {
       this.cornerPillars[0].group.visible = wallVis.north || wallVis.west;
       this.cornerPillars[1].group.visible = wallVis.north || wallVis.east;

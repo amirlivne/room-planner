@@ -44,7 +44,7 @@
       <!-- Sidebar Navigation Tabs -->
       <nav class="tabs tabs-4" role="tablist">
         <button class="tab active" data-tab="furniture" role="tab" aria-selected="true">ריהוט</button>
-        <button class="tab" data-tab="doors" role="tab" aria-selected="false">דלתות</button>
+        <button class="tab" data-tab="doors" role="tab" aria-selected="false">קירות</button>
         <button class="tab" data-tab="room" role="tab" aria-selected="false">חדר</button>
         <button class="tab" data-tab="snapshots" role="tab" aria-selected="false">שמירות</button>
       </nav>
@@ -185,78 +185,214 @@
         <div id="furniture-list" class="item-list"></div>
       </section>
 
-      <!-- Tab: Doors -->
+      <!-- Tab: Wall Fixtures (Doors, Windows, ACs) -->
       <section id="tab-doors" class="tab-panel">
-        <div class="section-label">הוסף דלת לקיר</div>
-        <form id="add-door-form" class="card-form">
-          <div class="field">
-            <label for="door-name">שם הדלת</label>
-            <input id="door-name" type="text" value="דלת כניסה" placeholder="לדוגמה: דלת כניסה, דלת מרפסת..." maxlength="36" />
-          </div>
-
-          <div class="field">
-            <label for="door-wall">בחירת קיר</label>
-            <select id="door-wall">
-              <option value="north">קיר צפוני (עליון)</option>
-              <option value="south">קיר דרומי (תחתון)</option>
-              <option value="west" selected>קיר מערבי (שמאלי)</option>
-              <option value="east">קיר מזרחי (ימני)</option>
-            </select>
-          </div>
-
-          <div class="field-row-2">
-            <div class="field">
-              <label for="door-width">רוחב <span class="unit">ס״מ</span></label>
-              <input id="door-width" type="number" min="50" max="240" step="5" value="80" required />
-            </div>
-            <div class="field">
-              <label for="door-height">גובה <span class="unit">ס״מ</span></label>
-              <input id="door-height" type="number" min="140" max="350" step="5" value="205" required />
-            </div>
-          </div>
-
-          <div class="field">
-            <div class="slider-header">
-              <label for="door-offset-slider">מיקום לאורך הקיר <span class="unit">ס״מ</span></label>
-              <input id="door-offset" class="inline-num" type="number" min="0" max="300" step="5" value="40" />
-            </div>
-            <input id="door-offset-slider" type="range" min="0" max="280" step="5" value="40" />
-            <div class="slider-ticks">
-              <span>0 ס״מ</span>
-              <span id="door-offset-max-label">עד 280 ס״מ</span>
-            </div>
-          </div>
-
-          <div class="field-row-2">
-            <div class="field">
-              <label for="door-open-dir">כיוון פתיחה</label>
-              <select id="door-open-dir">
-                <option value="inward">פנימה לחדר</option>
-                <option value="outward">החוצה מהחדר</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="door-hinge">צד צירים</label>
-              <select id="door-hinge">
-                <option value="left">שמאל</option>
-                <option value="right">ימין</option>
-              </select>
-            </div>
-          </div>
-
-          <button type="submit" class="btn-primary btn-full">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
-              <line x1="12" y1="5" x2="12" y2="19"></line>
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-            </svg>
-            הוסף דלת
-          </button>
-        </form>
-
-        <div class="list-header">
-          <span class="section-label">דלתות בחדר (<span id="door-count">0</span>)</span>
+        <div class="sub-tabs" role="tablist">
+          <button class="sub-tab active" data-fixture="door" type="button">🚪 דלת</button>
+          <button class="sub-tab" data-fixture="window" type="button">🪟 חלון</button>
+          <button class="sub-tab" data-fixture="ac" type="button">❄️ מזגן</button>
         </div>
-        <div id="door-list" class="item-list"></div>
+
+        <!-- Sub-panel: Door -->
+        <div id="fixture-panel-door" class="fixture-panel active">
+          <div class="section-label">הוסף דלת לקיר</div>
+          <form id="add-door-form" class="card-form">
+            <div class="field">
+              <label for="door-name">שם הדלת</label>
+              <input id="door-name" type="text" value="דלת כניסה" placeholder="לדוגמה: דלת כניסה, דלת מרפסת..." maxlength="36" />
+            </div>
+
+            <div class="field">
+              <label for="door-wall">בחירת קיר</label>
+              <select id="door-wall">
+                <option value="north">קיר צפוני (עליון)</option>
+                <option value="south">קיר דרומי (תחתון)</option>
+                <option value="west" selected>קיר מערבי (שמאלי)</option>
+                <option value="east">קיר מזרחי (ימני)</option>
+              </select>
+            </div>
+
+            <div class="field-row-2">
+              <div class="field">
+                <label for="door-width">רוחב <span class="unit">ס״מ</span></label>
+                <input id="door-width" type="number" min="50" max="240" step="5" value="80" required />
+              </div>
+              <div class="field">
+                <label for="door-height">גובה <span class="unit">ס״מ</span></label>
+                <input id="door-height" type="number" min="140" max="350" step="5" value="205" required />
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="slider-header">
+                <label for="door-offset-slider">מיקום לאורך הקיר <span class="unit">ס״מ</span></label>
+                <input id="door-offset" class="inline-num" type="number" min="0" max="300" step="5" value="40" />
+              </div>
+              <input id="door-offset-slider" type="range" min="0" max="280" step="5" value="40" />
+              <div class="slider-ticks">
+                <span>0 ס״מ</span>
+                <span id="door-offset-max-label">עד 280 ס״מ</span>
+              </div>
+            </div>
+
+            <div class="field-row-2">
+              <div class="field">
+                <label for="door-open-dir">כיוון פתיחה</label>
+                <select id="door-open-dir">
+                  <option value="inward">פנימה לחדר</option>
+                  <option value="outward">החוצה מהחדר</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="door-hinge">צד צירים</label>
+                <select id="door-hinge">
+                  <option value="left">שמאל</option>
+                  <option value="right">ימין</option>
+                </select>
+              </div>
+            </div>
+
+            <button type="submit" class="btn-primary btn-full">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+              הוסף דלת
+            </button>
+          </form>
+
+          <div class="list-header">
+            <span class="section-label">דלתות בחדר (<span id="door-count">0</span>)</span>
+          </div>
+          <div id="door-list" class="item-list"></div>
+        </div>
+
+        <!-- Sub-panel: Window -->
+        <div id="fixture-panel-window" class="fixture-panel">
+          <div class="section-label">הוסף חלון לקיר</div>
+          <form id="add-window-form" class="card-form">
+            <div class="field">
+              <label for="win-name">שם החלון</label>
+              <input id="win-name" type="text" value="חלון" placeholder="לדוגמה: חלון ראשי, חלון צד..." maxlength="36" />
+            </div>
+
+            <div class="field">
+              <label for="win-wall">בחירת קיר</label>
+              <select id="win-wall">
+                <option value="north" selected>קיר צפוני (עליון)</option>
+                <option value="south">קיר דרומי (תחתון)</option>
+                <option value="west">קיר מערבי (שמאלי)</option>
+                <option value="east">קיר מזרחי (ימני)</option>
+              </select>
+            </div>
+
+            <div class="field-row-3">
+              <div class="field">
+                <label for="win-width">רוחב <span class="unit">ס״מ</span></label>
+                <input id="win-width" type="number" min="40" max="400" step="5" value="140" required />
+              </div>
+              <div class="field">
+                <label for="win-height">גובה <span class="unit">ס״מ</span></label>
+                <input id="win-height" type="number" min="40" max="240" step="5" value="115" required />
+              </div>
+              <div class="field">
+                <label for="win-sill">מהרצפה <span class="unit">ס״מ</span></label>
+                <input id="win-sill" type="number" min="15" max="220" step="5" value="90" required />
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="slider-header">
+                <label for="win-offset-slider">מיקום לאורך הקיר <span class="unit">ס״מ</span></label>
+                <input id="win-offset" class="inline-num" type="number" min="0" max="300" step="5" value="135" />
+              </div>
+              <input id="win-offset-slider" type="range" min="0" max="280" step="5" value="135" />
+              <div class="slider-ticks">
+                <span>0 ס״מ</span>
+                <span id="win-offset-max-label">עד 280 ס״מ</span>
+              </div>
+            </div>
+
+            <button type="submit" class="btn-primary btn-full">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+              הוסף חלון
+            </button>
+          </form>
+
+          <div class="list-header">
+            <span class="section-label">חלונות בחדר (<span id="window-count">0</span>)</span>
+          </div>
+          <div id="window-list" class="item-list"></div>
+        </div>
+
+        <!-- Sub-panel: AC -->
+        <div id="fixture-panel-ac" class="fixture-panel">
+          <div class="section-label">הוסף מזגן לקיר</div>
+          <form id="add-ac-form" class="card-form">
+            <div class="field">
+              <label for="ac-name">שם המזגן</label>
+              <input id="ac-name" type="text" value="מזגן עילי" placeholder="לדוגמה: מזגן עילי..." maxlength="36" />
+            </div>
+
+            <div class="field">
+              <label for="ac-wall">בחירת קיר</label>
+              <select id="ac-wall">
+                <option value="north" selected>קיר צפוני (עליון)</option>
+                <option value="south">קיר דרומי (תחתון)</option>
+                <option value="west">קיר מערבי (שמאלי)</option>
+                <option value="east">קיר מזרחי (ימני)</option>
+              </select>
+            </div>
+
+            <div class="field-row-3">
+              <div class="field">
+                <label for="ac-width">רוחב <span class="unit">ס״מ</span></label>
+                <input id="ac-width" type="number" min="50" max="180" step="5" value="75" required />
+              </div>
+              <div class="field">
+                <label for="ac-height">גובה <span class="unit">ס״מ</span></label>
+                <input id="ac-height" type="number" min="18" max="60" step="2" value="26" required />
+              </div>
+              <div class="field">
+                <label for="ac-depth">עומק <span class="unit">ס״מ</span></label>
+                <input id="ac-depth" type="number" min="14" max="45" step="2" value="20" required />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="ac-mount-height">גובה התקנה מהרצפה <span class="unit">ס״מ</span></label>
+              <input id="ac-mount-height" type="number" min="120" max="450" step="5" value="220" required />
+            </div>
+
+            <div class="field">
+              <div class="slider-header">
+                <label for="ac-offset-slider">מיקום לאורך הקיר <span class="unit">ס״מ</span></label>
+                <input id="ac-offset" class="inline-num" type="number" min="0" max="345" step="5" value="165" />
+              </div>
+              <input id="ac-offset-slider" type="range" min="0" max="345" step="5" value="165" />
+              <div class="slider-ticks">
+                <span>0 ס״מ</span>
+                <span id="ac-offset-max-label">עד 345 ס״מ</span>
+              </div>
+            </div>
+
+            <button type="submit" class="btn-primary btn-full">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+              הוסף מזגן
+            </button>
+          </form>
+
+          <div class="list-header">
+            <span class="section-label">מזגנים בחדר (<span id="ac-count">0</span>)</span>
+          </div>
+          <div id="ac-list" class="item-list"></div>
+        </div>
       </section>
 
       <!-- Tab: Room & Grid -->
@@ -495,6 +631,107 @@
 
         <div class="inspector-footer">
           <button id="btn-delete-door" class="btn-danger btn-sm btn-span-2">מחק דלת</button>
+        </div>
+      </div>
+
+      <!-- Selected Window Inspector -->
+      <div id="window-inspector" class="inspector hidden">
+        <div class="inspector-header">
+          <div style="flex:1; min-width: 0;">
+            <div class="inspector-type">חלון בקיר</div>
+            <input id="win-insp-name" class="inspector-name-input" type="text" maxlength="36" aria-label="שם החלון" />
+          </div>
+          <button id="btn-close-win-inspector" class="icon-btn" title="בטל בחירה">&times;</button>
+        </div>
+
+        <div class="field">
+          <label for="win-insp-wall">קיר</label>
+          <select id="win-insp-wall">
+            <option value="north">קיר צפוני (עליון)</option>
+            <option value="south">קיר דרומי (תחתון)</option>
+            <option value="west">קיר מערבי (שמאלי)</option>
+            <option value="east">קיר מזרחי (ימני)</option>
+          </select>
+        </div>
+
+        <div class="field-row-3">
+          <div class="field">
+            <label for="win-insp-width">רוחב</label>
+            <input id="win-insp-width" type="number" min="40" max="400" step="5" />
+          </div>
+          <div class="field">
+            <label for="win-insp-height">גובה</label>
+            <input id="win-insp-height" type="number" min="40" max="240" step="5" />
+          </div>
+          <div class="field">
+            <label for="win-insp-sill">מהרצפה</label>
+            <input id="win-insp-sill" type="number" min="15" max="220" step="5" />
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="slider-header">
+            <label for="win-insp-offset-slider">מיקום בקיר</label>
+            <span class="badge" id="win-insp-offset-badge">135 ס״מ</span>
+          </div>
+          <input id="win-insp-offset-slider" type="range" min="0" max="280" step="5" />
+        </div>
+
+        <div class="inspector-footer">
+          <button id="btn-delete-window" class="btn-danger btn-sm btn-span-2">מחק חלון</button>
+        </div>
+      </div>
+
+      <!-- Selected AC Inspector -->
+      <div id="ac-inspector" class="inspector hidden">
+        <div class="inspector-header">
+          <div style="flex:1; min-width: 0;">
+            <div class="inspector-type">מזגן על הקיר</div>
+            <input id="ac-insp-name" class="inspector-name-input" type="text" maxlength="36" aria-label="שם המזגן" />
+          </div>
+          <button id="btn-close-ac-inspector" class="icon-btn" title="בטל בחירה">&times;</button>
+        </div>
+
+        <div class="field">
+          <label for="ac-insp-wall">קיר</label>
+          <select id="ac-insp-wall">
+            <option value="north">קיר צפוני (עליון)</option>
+            <option value="south">קיר דרומי (תחתון)</option>
+            <option value="west">קיר מערבי (שמאלי)</option>
+            <option value="east">קיר מזרחי (ימני)</option>
+          </select>
+        </div>
+
+        <div class="field-row-3">
+          <div class="field">
+            <label for="ac-insp-width">רוחב</label>
+            <input id="ac-insp-width" type="number" min="50" max="180" step="5" />
+          </div>
+          <div class="field">
+            <label for="ac-insp-height">גובה</label>
+            <input id="ac-insp-height" type="number" min="18" max="60" step="2" />
+          </div>
+          <div class="field">
+            <label for="ac-insp-depth">עומק</label>
+            <input id="ac-insp-depth" type="number" min="14" max="45" step="2" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="ac-insp-mount">גובה התקנה מהרצפה (ס״מ)</label>
+          <input id="ac-insp-mount" type="number" min="120" max="450" step="5" />
+        </div>
+
+        <div class="field">
+          <div class="slider-header">
+            <label for="ac-insp-offset-slider">מיקום בקיר</label>
+            <span class="badge" id="ac-insp-offset-badge">165 ס״מ</span>
+          </div>
+          <input id="ac-insp-offset-slider" type="range" min="0" max="345" step="5" />
+        </div>
+
+        <div class="inspector-footer">
+          <button id="btn-delete-ac" class="btn-danger btn-sm btn-span-2">מחק מזגן</button>
         </div>
       </div>
 

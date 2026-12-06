@@ -60,9 +60,11 @@ export class FurnitureObject {
     this.openProgress = data.isOpen ? 1 : 0;
     this.isSelected = false;
     this.isColliding = false;
+    this.isZoneBlocked = false;
 
     this.animParts = {};
     this.selectionOutline = null;
+    this.collisionFloorFill = null;
     this.collisionOutline = null;
     this.clearanceGroup = null;
     this.frontIndicator = null;
@@ -387,25 +389,29 @@ export class FurnitureObject {
     zoneFill.position.set(0, 0, d / 2 + effectiveOpen / 2);
     clearanceGroup.add(zoneFill);
 
-    const zoneOutline = createDashedRect(w, effectiveOpen, 0x0d9488, 0.65);
+    const zoneOutline = createDashedRect(w, effectiveOpen, 0x0d9488, 0.72);
     zoneOutline.position.set(0, 0.002, d / 2 + effectiveOpen / 2);
     clearanceGroup.add(zoneOutline);
 
     // Architectural door swing quarter-arcs
+    const arcLines = [];
     if (doorStyle === 'single-left') {
       const arc = createSwingArc(effectiveOpen, 0, Math.PI / 2, 0x0d9488);
       arc.position.set(-w / 2, 0.003, d / 2);
       clearanceGroup.add(arc);
+      arcLines.push(arc);
     } else if (doorStyle === 'single-right') {
       const arc = createSwingArc(effectiveOpen, Math.PI / 2, Math.PI, 0x0d9488);
       arc.position.set(w / 2, 0.003, d / 2);
       clearanceGroup.add(arc);
+      arcLines.push(arc);
     } else {
       const arcL = createSwingArc(effectiveOpen, 0, Math.PI / 2, 0x0d9488);
       arcL.position.set(-w / 2, 0.003, d / 2);
       const arcR = createSwingArc(effectiveOpen, Math.PI / 2, Math.PI, 0x0d9488);
       arcR.position.set(w / 2, 0.003, d / 2);
       clearanceGroup.add(arcL, arcR);
+      arcLines.push(arcL, arcR);
     }
 
     this.group.add(clearanceGroup);
@@ -414,6 +420,7 @@ export class FurnitureObject {
       type: 'cabinet',
       doors,
       zoneFillMat,
+      zoneLines: [zoneOutline, ...arcLines],
       effectiveOpen,
     };
   }
@@ -727,6 +734,7 @@ export class FurnitureObject {
       bedAssembly,
       ext,
       zoneFillMat,
+      zoneLines: [zoneOutline],
     };
   }
 
@@ -820,6 +828,7 @@ export class FurnitureObject {
         drawerGroup,
         opening,
         zoneFillMat,
+        zoneLines: [zoneOutline],
       };
     }
   }
@@ -864,6 +873,21 @@ export class FurnitureObject {
     this.frontIndicator.visible = false;
     this.group.add(this.frontIndicator);
 
+    // Semi-opaque RED floor fill under colliding furniture (just like the green opening zones!)
+    const redFloorGeo = new THREE.PlaneGeometry(w + pad * 2.2, d + pad * 2.2);
+    const redFloorMat = new THREE.MeshBasicMaterial({
+      color: 0xdc2626,
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.collisionFloorFill = new THREE.Mesh(redFloorGeo, redFloorMat);
+    this.collisionFloorFill.rotation.x = -Math.PI / 2;
+    this.collisionFloorFill.position.y = 0.015;
+    this.collisionFloorFill.visible = false;
+    this.group.add(this.collisionFloorFill);
+
     // Collision outline (red — adapts to active open state in updateHighlightState)
     this.collisionClosedOutline = makeRectLoop(w + pad * 2.4, d + pad * 2.4, 0xdc2626);
     this.collisionClosedOutline.position.y = 0.022;
@@ -895,29 +919,40 @@ export class FurnitureObject {
     this.updateHighlightState();
   }
 
-  setColliding(colliding) {
+  setColliding(colliding, zoneBlocked = false) {
     this.isColliding = colliding;
+    this.isZoneBlocked = zoneBlocked;
     this.updateHighlightState();
   }
 
   updateHighlightState() {
+    const anyAlert = this.isColliding || this.isZoneBlocked;
     if (this.selectionOutline) {
-      this.selectionOutline.visible = this.isSelected && !this.isColliding;
+      this.selectionOutline.visible = this.isSelected && !anyAlert;
     }
     if (this.frontIndicator) {
       this.frontIndicator.visible = this.isSelected;
     }
+    if (this.collisionFloorFill) {
+      this.collisionFloorFill.visible = this.isColliding;
+    }
     if (this.collisionClosedOutline && this.collisionOpenOutline) {
-      this.collisionClosedOutline.visible = this.isColliding && !this.data.isOpen;
-      this.collisionOpenOutline.visible = this.isColliding && !!this.data.isOpen;
+      this.collisionClosedOutline.visible = this.isColliding && !this.isZoneBlocked;
+      this.collisionOpenOutline.visible = this.isZoneBlocked;
     }
     if (this.animParts.zoneFillMat) {
-      if (this.isColliding && this.data.isOpen) {
+      if (this.isZoneBlocked) {
         this.animParts.zoneFillMat.color.setHex(0xdc2626);
-        this.animParts.zoneFillMat.opacity = 0.24;
+        this.animParts.zoneFillMat.opacity = 0.44;
       } else {
         this.animParts.zoneFillMat.color.setHex(0x0d9488);
-        this.animParts.zoneFillMat.opacity = this.data.isOpen ? 0.16 : 0.07;
+        this.animParts.zoneFillMat.opacity = this.data.isOpen ? 0.2 : 0.12;
+      }
+    }
+    if (this.animParts.zoneLines) {
+      const lineColor = this.isZoneBlocked ? 0xdc2626 : 0x0d9488;
+      for (const line of this.animParts.zoneLines) {
+        if (line.material) line.material.color.setHex(lineColor);
       }
     }
   }

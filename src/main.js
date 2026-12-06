@@ -33,14 +33,17 @@ class RoomPlannerApp {
     const fromHash = decodeStateFromHash(window.location.hash);
     const fromStorage = loadAutosave();
     this.state = fromHash || fromStorage || createDefaultState();
-    if (!Array.isArray(this.state.doors)) {
-      this.state.doors = [];
-    }
+    if (!Array.isArray(this.state.doors)) this.state.doors = [];
+    if (!Array.isArray(this.state.windows)) this.state.windows = [];
+    if (!Array.isArray(this.state.acs)) this.state.acs = [];
 
     this.selectedId = null;
     this.selectedDoorId = null;
+    this.selectedWindowId = null;
+    this.selectedACId = null;
     this.furnitureMap = new Map(); // id -> FurnitureObject
     this.collidingIds = new Set();
+    this.blockedZoneItemIds = new Set();
     this.collidingDoorIds = new Set();
 
     // Pointer interaction state
@@ -256,12 +259,13 @@ class RoomPlannerApp {
   // Apply State -> Three.js Scene + UI
   // =========================================================================
   applyStateToScene(resetCam = false) {
-    if (!Array.isArray(this.state.doors)) {
-      this.state.doors = [];
-    }
+    if (!Array.isArray(this.state.doors)) this.state.doors = [];
+    if (!Array.isArray(this.state.windows)) this.state.windows = [];
+    if (!Array.isArray(this.state.acs)) this.state.acs = [];
+
     const { width, length, height } = this.state.room;
-    this.clampAllDoors();
-    this.roomMesh.build(width, length, height, this.state.doors);
+    this.clampAllFixtures();
+    this.roomMesh.build(width, length, height, this.state.doors, this.state.windows, this.state.acs);
     const maxM = Math.max(width, length) / 100;
     const shadowBound = Math.max(6, maxM * 1.1);
     this.dirLight.shadow.camera.left = -shadowBound;
@@ -284,12 +288,10 @@ class RoomPlannerApp {
       this.furnitureRoot.add(fObj.group);
     }
 
-    if (this.selectedId && !this.furnitureMap.has(this.selectedId)) {
-      this.selectedId = null;
-    }
-    if (this.selectedDoorId && !this.state.doors.some((d) => d.id === this.selectedDoorId)) {
-      this.selectedDoorId = null;
-    }
+    if (this.selectedId && !this.furnitureMap.has(this.selectedId)) this.selectedId = null;
+    if (this.selectedDoorId && !this.state.doors.some((d) => d.id === this.selectedDoorId)) this.selectedDoorId = null;
+    if (this.selectedWindowId && !this.state.windows.some((w) => w.id === this.selectedWindowId)) this.selectedWindowId = null;
+    if (this.selectedACId && !this.state.acs.some((a) => a.id === this.selectedACId)) this.selectedACId = null;
 
     this.setViewMode(this.state.viewMode);
     if (resetCam) {
@@ -297,12 +299,17 @@ class RoomPlannerApp {
     }
 
     this.syncRoomAndGridUI();
-    this.syncDoorFormLimits();
+    this.syncAllFixtureFormLimits();
     this.updateCollisions();
+    this.updateFixtureHighlights();
     this.renderFurnitureList();
     this.renderDoorList();
+    this.renderWindowList();
+    this.renderACList();
     this.syncInspector();
     this.syncDoorInspector();
+    this.syncWindowInspector();
+    this.syncACInspector();
     this.renderSnapshotsList();
   }
 
@@ -330,24 +337,25 @@ class RoomPlannerApp {
     return null;
   }
 
-  raycastDoor() {
+  raycastFixture() {
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const hits = this.raycaster.intersectObjects(this.roomMesh.group.children, true);
     for (const hit of hits) {
       if (!hit.object.visible) continue;
-      // Ensure ancestors are visible too
       let vis = true;
       let p = hit.object;
-      let doorId = null;
+      let found = null;
       while (p) {
         if (!p.visible) vis = false;
-        if (!doorId && p.userData && p.userData.doorId) {
-          doorId = p.userData.doorId;
+        if (!found && p.userData) {
+          if (p.userData.acId) found = { kind: 'ac', id: p.userData.acId };
+          else if (p.userData.windowId) found = { kind: 'window', id: p.userData.windowId };
+          else if (p.userData.doorId) found = { kind: 'door', id: p.userData.doorId };
         }
         p = p.parent;
       }
-      if (vis && doorId) {
-        return { doorId, point: hit.point };
+      if (vis && found) {
+        return { ...found, point: hit.point };
       }
     }
     return null;
@@ -365,18 +373,19 @@ class RoomPlannerApp {
 
     const hit = this.raycastFurniture();
     if (!hit) {
-      const doorHit = this.raycastDoor();
-      if (doorHit) {
-        this.selectDoor(doorHit.doorId);
-        this.toggleDoorOpen(doorHit.doorId);
+      const fixHit = this.raycastFixture();
+      if (fixHit) {
+        if (fixHit.kind === 'door') {
+          this.selectDoor(fixHit.id);
+          this.toggleDoorOpen(fixHit.id);
+        } else if (fixHit.kind === 'window') {
+          this.selectWindow(fixHit.id);
+        } else if (fixHit.kind === 'ac') {
+          this.selectAC(fixHit.id);
+        }
         return;
       }
-      if (this.selectedId) {
-        this.selectItem(null);
-      }
-      if (this.selectedDoorId) {
-        this.selectDoor(null);
-      }
+      this.clearAllSelections();
       return;
     }
 
@@ -404,7 +413,7 @@ class RoomPlannerApp {
     this.updatePointerNDC(event);
 
     if (!this.dragState) {
-      const hit = this.raycastFurniture() || this.raycastDoor();
+      const hit = this.raycastFurniture() || this.raycastFixture();
       this.container.classList.toggle('hover-item', Boolean(hit));
       return;
     }
@@ -470,9 +479,37 @@ class RoomPlannerApp {
   // =========================================================================
   // Item CRUD, Selection, Rotation, Open/Close, Collisions
   // =========================================================================
+  clearAllSelections() {
+    if (this.selectedId && this.furnitureMap.has(this.selectedId)) {
+      this.furnitureMap.get(this.selectedId).setSelected(false);
+    }
+    this.selectedId = null;
+    this.selectedDoorId = null;
+    this.selectedWindowId = null;
+    this.selectedACId = null;
+    this.updateFixtureHighlights();
+    this.renderFurnitureList();
+    this.renderDoorList();
+    this.renderWindowList();
+    this.renderACList();
+    this.syncInspector();
+    this.syncDoorInspector();
+    this.syncWindowInspector();
+    this.syncACInspector();
+  }
+
   selectItem(id) {
-    if (id && this.selectedDoorId) {
-      this.selectDoor(null);
+    if (id) {
+      this.selectedDoorId = null;
+      this.selectedWindowId = null;
+      this.selectedACId = null;
+      this.updateFixtureHighlights();
+      this.renderDoorList();
+      this.renderWindowList();
+      this.renderACList();
+      this.syncDoorInspector();
+      this.syncWindowInspector();
+      this.syncACInspector();
     }
     if (this.selectedId && this.furnitureMap.has(this.selectedId)) {
       this.furnitureMap.get(this.selectedId).setSelected(false);
@@ -486,7 +523,7 @@ class RoomPlannerApp {
   }
 
   // =========================================================================
-  // Door CRUD, Selection, Open/Close, and Clamping
+  // Wall Fixtures CRUD (Doors, Windows, ACs)
   // =========================================================================
   clampDoor(door) {
     const wallLen = getWallLengthCm(door.wall, this.state.room);
@@ -496,27 +533,116 @@ class RoomPlannerApp {
     door.offset = Math.max(0, Math.min(maxOffset, Number(door.offset) || 0));
   }
 
-  clampAllDoors() {
-    for (const door of this.state.doors) {
-      this.clampDoor(door);
-    }
+  clampWindow(win) {
+    const wallLen = getWallLengthCm(win.wall, this.state.room);
+    win.width = Math.max(40, Math.min(Math.max(40, wallLen - 10), Number(win.width) || 140));
+    win.height = Math.max(40, Math.min(Math.max(40, this.state.room.height - 25), Number(win.height) || 115));
+    const maxSill = Math.max(15, this.state.room.height - win.height - 5);
+    win.sillHeight = Math.max(15, Math.min(maxSill, Number(win.sillHeight ?? 90)));
+    const maxOffset = Math.max(0, wallLen - win.width);
+    win.offset = Math.max(0, Math.min(maxOffset, Number(win.offset) || 0));
+  }
+
+  clampAC(ac) {
+    const wallLen = getWallLengthCm(ac.wall, this.state.room);
+    ac.width = Math.max(50, Math.min(Math.max(50, wallLen - 10), Number(ac.width) || 75));
+    ac.height = Math.max(18, Math.min(60, Number(ac.height) || 26));
+    ac.depth = Math.max(14, Math.min(45, Number(ac.depth) || 20));
+    const maxMount = Math.max(120, this.state.room.height - ac.height - 4);
+    ac.mountHeight = Math.max(120, Math.min(maxMount, Number(ac.mountHeight ?? 220)));
+    const maxOffset = Math.max(0, wallLen - ac.width);
+    ac.offset = Math.max(0, Math.min(maxOffset, Number(ac.offset) || 0));
+  }
+
+  clampAllFixtures() {
+    for (const door of this.state.doors) this.clampDoor(door);
+    for (const win of this.state.windows) this.clampWindow(win);
+    for (const ac of this.state.acs) this.clampAC(ac);
   }
 
   rebuildRoomWithDoors() {
-    this.clampAllDoors();
+    this.clampAllFixtures();
     const { width, length, height } = this.state.room;
-    this.roomMesh.build(width, length, height, this.state.doors);
-    this.updateDoorHighlights();
+    this.roomMesh.build(width, length, height, this.state.doors, this.state.windows, this.state.acs);
+    this.updateFixtureHighlights();
+  }
+
+  updateFixtureHighlights() {
+    for (const door of this.state.doors) {
+      this.roomMesh.setDoorHighlight(door.id, {
+        selected: door.id === this.selectedDoorId,
+        colliding: this.collidingDoorIds.has(door.id),
+      });
+    }
+    for (const win of this.state.windows) {
+      this.roomMesh.setWindowSelected(win.id, win.id === this.selectedWindowId);
+    }
+    for (const ac of this.state.acs) {
+      this.roomMesh.setACSelected(ac.id, ac.id === this.selectedACId);
+    }
   }
 
   selectDoor(id) {
-    if (id && this.selectedId) {
-      this.selectItem(null);
+    if (id) {
+      if (this.selectedId && this.furnitureMap.has(this.selectedId)) {
+        this.furnitureMap.get(this.selectedId).setSelected(false);
+      }
+      this.selectedId = null;
+      this.selectedWindowId = null;
+      this.selectedACId = null;
+      this.renderFurnitureList();
+      this.renderWindowList();
+      this.renderACList();
+      this.syncInspector();
+      this.syncWindowInspector();
+      this.syncACInspector();
     }
     this.selectedDoorId = id;
-    this.updateDoorHighlights();
+    this.updateFixtureHighlights();
     this.renderDoorList();
     this.syncDoorInspector();
+  }
+
+  selectWindow(id) {
+    if (id) {
+      if (this.selectedId && this.furnitureMap.has(this.selectedId)) {
+        this.furnitureMap.get(this.selectedId).setSelected(false);
+      }
+      this.selectedId = null;
+      this.selectedDoorId = null;
+      this.selectedACId = null;
+      this.renderFurnitureList();
+      this.renderDoorList();
+      this.renderACList();
+      this.syncInspector();
+      this.syncDoorInspector();
+      this.syncACInspector();
+    }
+    this.selectedWindowId = id;
+    this.updateFixtureHighlights();
+    this.renderWindowList();
+    this.syncWindowInspector();
+  }
+
+  selectAC(id) {
+    if (id) {
+      if (this.selectedId && this.furnitureMap.has(this.selectedId)) {
+        this.furnitureMap.get(this.selectedId).setSelected(false);
+      }
+      this.selectedId = null;
+      this.selectedDoorId = null;
+      this.selectedWindowId = null;
+      this.renderFurnitureList();
+      this.renderDoorList();
+      this.renderWindowList();
+      this.syncInspector();
+      this.syncDoorInspector();
+      this.syncWindowInspector();
+    }
+    this.selectedACId = id;
+    this.updateFixtureHighlights();
+    this.renderACList();
+    this.syncACInspector();
   }
 
   addDoor(config) {
@@ -542,12 +668,51 @@ class RoomPlannerApp {
     this.showToast(`נוספה "${door.name}" (${door.width}×${door.height} ס״מ)`);
   }
 
+  addWindow(config) {
+    const id = `win-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const win = {
+      id,
+      name: (config.name || '').trim() || `חלון ${this.state.windows.length + 1}`,
+      wall: config.wall || 'north',
+      width: Number(config.width) || 140,
+      height: Number(config.height) || 115,
+      sillHeight: Number(config.sillHeight ?? 90),
+      offset: Number(config.offset) || 0,
+    };
+    this.clampWindow(win);
+    this.state.windows.push(win);
+    this.rebuildRoomWithDoors();
+    this.selectWindow(id);
+    this.persistAutosave();
+    this.showToast(`נוסף "${win.name}" (${win.width}×${win.height} ס״מ)`);
+  }
+
+  addAC(config) {
+    const id = `ac-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const ac = {
+      id,
+      name: (config.name || '').trim() || `מזגן ${this.state.acs.length + 1}`,
+      wall: config.wall || 'north',
+      width: Number(config.width) || 75,
+      height: Number(config.height) || 26,
+      depth: Number(config.depth) || 20,
+      mountHeight: Number(config.mountHeight ?? 220),
+      offset: Number(config.offset) || 0,
+    };
+    this.clampAC(ac);
+    this.state.acs.push(ac);
+    this.rebuildRoomWithDoors();
+    this.selectAC(id);
+    this.persistAutosave();
+    this.showToast(`נוסף "${ac.name}" (${ac.width}×${ac.height} ס״מ)`);
+  }
+
   toggleDoorOpen(id) {
     const door = this.state.doors.find((d) => d.id === id);
     if (!door) return;
     door.isOpen = !door.isOpen;
     this.updateCollisions();
-    this.updateDoorHighlights();
+    this.updateFixtureHighlights();
     this.renderDoorList();
     this.syncDoorInspector();
     this.persistAutosave();
@@ -568,13 +733,30 @@ class RoomPlannerApp {
     this.showToast(`הוסרה "${removed.name}"`);
   }
 
-  updateDoorHighlights() {
-    for (const door of this.state.doors) {
-      this.roomMesh.setDoorHighlight(door.id, {
-        selected: door.id === this.selectedDoorId,
-        colliding: this.collidingDoorIds.has(door.id),
-      });
-    }
+  deleteSelectedWindow() {
+    if (!this.selectedWindowId) return;
+    const idx = this.state.windows.findIndex((w) => w.id === this.selectedWindowId);
+    if (idx === -1) return;
+    const removed = this.state.windows.splice(idx, 1)[0];
+    this.selectedWindowId = null;
+    this.rebuildRoomWithDoors();
+    this.renderWindowList();
+    this.syncWindowInspector();
+    this.persistAutosave();
+    this.showToast(`הוסר "${removed.name}"`);
+  }
+
+  deleteSelectedAC() {
+    if (!this.selectedACId) return;
+    const idx = this.state.acs.findIndex((a) => a.id === this.selectedACId);
+    if (idx === -1) return;
+    const removed = this.state.acs.splice(idx, 1)[0];
+    this.selectedACId = null;
+    this.rebuildRoomWithDoors();
+    this.renderACList();
+    this.syncACInspector();
+    this.persistAutosave();
+    this.showToast(`הוסר "${removed.name}"`);
   }
 
   addFurnitureItem(config) {
@@ -706,18 +888,19 @@ class RoomPlannerApp {
   }
 
   updateCollisions() {
-    const { collidingIds, collidingDoorIds, messages } = detectCollisions(
+    const { collidingIds, blockedZoneItemIds, collidingDoorIds, messages } = detectCollisions(
       this.state.items,
       this.state.room,
       this.state.doors
     );
     this.collidingIds = collidingIds;
+    this.blockedZoneItemIds = blockedZoneItemIds;
     this.collidingDoorIds = collidingDoorIds;
 
     for (const [id, fObj] of this.furnitureMap.entries()) {
-      fObj.setColliding(collidingIds.has(id));
+      fObj.setColliding(collidingIds.has(id), blockedZoneItemIds.has(id));
     }
-    this.updateDoorHighlights();
+    this.updateFixtureHighlights();
 
     const pill = document.getElementById('status-pill');
     const text = document.getElementById('status-text');
@@ -888,8 +1071,10 @@ class RoomPlannerApp {
       }
 
       this.updateRoomSummary();
-      this.syncDoorFormLimits();
+      this.syncAllFixtureFormLimits();
       this.syncDoorInspector();
+      this.syncWindowInspector();
+      this.syncACInspector();
       this.updateCollisions();
       this.onResize();
       this.persistAutosave();
@@ -1076,6 +1261,142 @@ class RoomPlannerApp {
     );
     document.getElementById('door-insp-offset-slider').addEventListener('input', onDoorInspectorEdit);
 
+    // Wall Fixtures Sub-tabs (Door / Window / AC)
+    document.querySelectorAll('.sub-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.fixture;
+        document.querySelectorAll('.sub-tab').forEach((t) => t.classList.toggle('active', t.dataset.fixture === target));
+        document.querySelectorAll('.fixture-panel').forEach((p) => {
+          p.classList.toggle('active', p.id === `fixture-panel-${target}`);
+        });
+      });
+    });
+
+    // Window Form
+    const winWallEl = document.getElementById('win-wall');
+    const winWidthEl = document.getElementById('win-width');
+    const winHeightEl = document.getElementById('win-height');
+    const winSillEl = document.getElementById('win-sill');
+    const winOffsetEl = document.getElementById('win-offset');
+    const winOffsetSliderEl = document.getElementById('win-offset-slider');
+
+    winWallEl.addEventListener('change', () => this.syncWindowFormLimits());
+    winWidthEl.addEventListener('input', () => this.syncWindowFormLimits());
+    winOffsetEl.addEventListener('input', () => {
+      winOffsetSliderEl.value = Math.max(0, Number(winOffsetEl.value) || 0);
+    });
+    winOffsetSliderEl.addEventListener('input', () => {
+      winOffsetEl.value = winOffsetSliderEl.value;
+    });
+
+    document.getElementById('add-window-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.addWindow({
+        name: document.getElementById('win-name').value,
+        wall: winWallEl.value,
+        width: Number(winWidthEl.value) || 140,
+        height: Number(winHeightEl.value) || 115,
+        sillHeight: Number(winSillEl.value ?? 90),
+        offset: Number(winOffsetEl.value) || 0,
+      });
+    });
+
+    // Window Inspector
+    document.getElementById('btn-close-win-inspector').addEventListener('click', () => this.selectWindow(null));
+    document.getElementById('btn-delete-window').addEventListener('click', () => this.deleteSelectedWindow());
+
+    document.getElementById('win-insp-name').addEventListener('input', (e) => {
+      const win = this.state.windows.find((w) => w.id === this.selectedWindowId);
+      if (!win) return;
+      win.name = e.target.value.trim() || 'חלון';
+      this.renderWindowList();
+      this.persistAutosave();
+    });
+
+    const onWindowInspectorEdit = () => {
+      const win = this.state.windows.find((w) => w.id === this.selectedWindowId);
+      if (!win) return;
+      win.wall = document.getElementById('win-insp-wall').value;
+      win.width = Number(document.getElementById('win-insp-width').value) || win.width;
+      win.height = Number(document.getElementById('win-insp-height').value) || win.height;
+      win.sillHeight = Number(document.getElementById('win-insp-sill').value ?? win.sillHeight);
+      win.offset = Number(document.getElementById('win-insp-offset-slider').value) || 0;
+
+      this.rebuildRoomWithDoors();
+      this.syncWindowInspector();
+      this.renderWindowList();
+      this.persistAutosave();
+    };
+
+    ['win-insp-wall', 'win-insp-width', 'win-insp-height', 'win-insp-sill'].forEach((id) =>
+      document.getElementById(id).addEventListener('change', onWindowInspectorEdit)
+    );
+    document.getElementById('win-insp-offset-slider').addEventListener('input', onWindowInspectorEdit);
+
+    // AC Form
+    const acWallEl = document.getElementById('ac-wall');
+    const acWidthEl = document.getElementById('ac-width');
+    const acHeightEl = document.getElementById('ac-height');
+    const acDepthEl = document.getElementById('ac-depth');
+    const acMountEl = document.getElementById('ac-mount-height');
+    const acOffsetEl = document.getElementById('ac-offset');
+    const acOffsetSliderEl = document.getElementById('ac-offset-slider');
+
+    acWallEl.addEventListener('change', () => this.syncACFormLimits());
+    acWidthEl.addEventListener('input', () => this.syncACFormLimits());
+    acOffsetEl.addEventListener('input', () => {
+      acOffsetSliderEl.value = Math.max(0, Number(acOffsetEl.value) || 0);
+    });
+    acOffsetSliderEl.addEventListener('input', () => {
+      acOffsetEl.value = acOffsetSliderEl.value;
+    });
+
+    document.getElementById('add-ac-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.addAC({
+        name: document.getElementById('ac-name').value,
+        wall: acWallEl.value,
+        width: Number(acWidthEl.value) || 75,
+        height: Number(acHeightEl.value) || 26,
+        depth: Number(acDepthEl.value) || 20,
+        mountHeight: Number(acMountEl.value ?? 220),
+        offset: Number(acOffsetEl.value) || 0,
+      });
+    });
+
+    // AC Inspector
+    document.getElementById('btn-close-ac-inspector').addEventListener('click', () => this.selectAC(null));
+    document.getElementById('btn-delete-ac').addEventListener('click', () => this.deleteSelectedAC());
+
+    document.getElementById('ac-insp-name').addEventListener('input', (e) => {
+      const ac = this.state.acs.find((a) => a.id === this.selectedACId);
+      if (!ac) return;
+      ac.name = e.target.value.trim() || 'מזגן';
+      this.renderACList();
+      this.persistAutosave();
+    });
+
+    const onACInspectorEdit = () => {
+      const ac = this.state.acs.find((a) => a.id === this.selectedACId);
+      if (!ac) return;
+      ac.wall = document.getElementById('ac-insp-wall').value;
+      ac.width = Number(document.getElementById('ac-insp-width').value) || ac.width;
+      ac.height = Number(document.getElementById('ac-insp-height').value) || ac.height;
+      ac.depth = Number(document.getElementById('ac-insp-depth').value) || ac.depth;
+      ac.mountHeight = Number(document.getElementById('ac-insp-mount').value ?? ac.mountHeight);
+      ac.offset = Number(document.getElementById('ac-insp-offset-slider').value) || 0;
+
+      this.rebuildRoomWithDoors();
+      this.syncACInspector();
+      this.renderACList();
+      this.persistAutosave();
+    };
+
+    ['ac-insp-wall', 'ac-insp-width', 'ac-insp-height', 'ac-insp-depth', 'ac-insp-mount'].forEach((id) =>
+      document.getElementById(id).addEventListener('change', onACInspectorEdit)
+    );
+    document.getElementById('ac-insp-offset-slider').addEventListener('input', onACInspectorEdit);
+
     // Snapshots Tab
     document.getElementById('snapshot-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1152,10 +1473,15 @@ class RoomPlannerApp {
         } else if (this.selectedDoorId) {
           e.preventDefault();
           this.deleteSelectedDoor();
+        } else if (this.selectedWindowId) {
+          e.preventDefault();
+          this.deleteSelectedWindow();
+        } else if (this.selectedACId) {
+          e.preventDefault();
+          this.deleteSelectedAC();
         }
       } else if (e.key === 'Escape') {
-        this.selectItem(null);
-        this.selectDoor(null);
+        this.clearAllSelections();
       }
     });
   }
@@ -1268,7 +1594,7 @@ class RoomPlannerApp {
       const row = document.createElement('div');
       row.className = 'item-row';
       if (item.id === this.selectedId) row.classList.add('selected');
-      if (this.collidingIds.has(item.id)) row.classList.add('colliding');
+      if (this.collidingIds.has(item.id) || this.blockedZoneItemIds.has(item.id)) row.classList.add('colliding');
 
       const openTag =
         item.isOpen && itemCanOpen(item)
@@ -1346,6 +1672,12 @@ class RoomPlannerApp {
     document.getElementById('insp-pos').textContent = `מיקום: X ${fromLeft} ס״מ, Z ${fromTop} ס״מ • ${item.rotation}°`;
   }
 
+  syncAllFixtureFormLimits() {
+    this.syncDoorFormLimits();
+    this.syncWindowFormLimits();
+    this.syncACFormLimits();
+  }
+
   syncDoorFormLimits() {
     const wall = document.getElementById('door-wall').value;
     const wallLen = getWallLengthCm(wall, this.state.room);
@@ -1366,6 +1698,155 @@ class RoomPlannerApp {
     const clampedOffset = Math.max(0, Math.min(maxOffset, Number(offsetInput.value) || 0));
     offsetInput.value = String(clampedOffset);
     offsetSlider.value = String(clampedOffset);
+  }
+
+  syncWindowFormLimits() {
+    const wall = document.getElementById('win-wall').value;
+    const wallLen = getWallLengthCm(wall, this.state.room);
+    const widthInput = document.getElementById('win-width');
+    const offsetInput = document.getElementById('win-offset');
+    const offsetSlider = document.getElementById('win-offset-slider');
+
+    const ww = Math.max(40, Math.min(wallLen - 10, Number(widthInput.value) || 140));
+    const maxOffset = Math.max(0, wallLen - ww);
+
+    offsetInput.max = String(maxOffset);
+    offsetSlider.max = String(maxOffset);
+    document.getElementById('win-offset-max-label').textContent = `עד ${maxOffset} ס״מ`;
+
+    const clampedOffset = Math.max(0, Math.min(maxOffset, Number(offsetInput.value) || 0));
+    offsetInput.value = String(clampedOffset);
+    offsetSlider.value = String(clampedOffset);
+  }
+
+  syncACFormLimits() {
+    const wall = document.getElementById('ac-wall').value;
+    const wallLen = getWallLengthCm(wall, this.state.room);
+    const widthInput = document.getElementById('ac-width');
+    const offsetInput = document.getElementById('ac-offset');
+    const offsetSlider = document.getElementById('ac-offset-slider');
+
+    const aw = Math.max(50, Math.min(wallLen - 10, Number(widthInput.value) || 75));
+    const maxOffset = Math.max(0, wallLen - aw);
+
+    offsetInput.max = String(maxOffset);
+    offsetSlider.max = String(maxOffset);
+    document.getElementById('ac-offset-max-label').textContent = `עד ${maxOffset} ס״מ`;
+
+    const clampedOffset = Math.max(0, Math.min(maxOffset, Number(offsetInput.value) || 0));
+    offsetInput.value = String(clampedOffset);
+    offsetSlider.value = String(clampedOffset);
+  }
+
+  renderWindowList() {
+    const listEl = document.getElementById('window-list');
+    document.getElementById('window-count').textContent = String(this.state.windows.length);
+
+    if (this.state.windows.length === 0) {
+      listEl.innerHTML = `<div class="empty-state">אין עדיין חלונות בחדר.<br/>בחר קיר ומידות למעלה ולחץ על ״הוסף חלון״.</div>`;
+      return;
+    }
+
+    const wallLabelMap = Object.fromEntries(WALL_OPTIONS.map((w) => [w.id, w.label]));
+    listEl.innerHTML = '';
+    for (const win of this.state.windows) {
+      const row = document.createElement('div');
+      row.className = 'item-row';
+      if (win.id === this.selectedWindowId) row.classList.add('selected');
+      const wallName = wallLabelMap[win.wall] || win.wall;
+
+      row.innerHTML = `
+        <div class="item-row-left">
+          <span class="item-color-dot" style="background:#38bdf8"></span>
+          <div class="item-meta">
+            <div class="item-name">${this.escapeHtml(win.name || 'חלון')}</div>
+            <div class="item-dims">${wallName} • ${win.width}×${win.height} ס״מ • מיקום ${win.offset} ס״מ</div>
+          </div>
+        </div>
+      `;
+      row.addEventListener('click', () => this.selectWindow(win.id));
+      listEl.appendChild(row);
+    }
+  }
+
+  syncWindowInspector() {
+    const insp = document.getElementById('window-inspector');
+    const win = this.state.windows.find((w) => w.id === this.selectedWindowId);
+    if (!win) {
+      insp.classList.add('hidden');
+      return;
+    }
+
+    insp.classList.remove('hidden');
+    const nameInput = document.getElementById('win-insp-name');
+    if (document.activeElement !== nameInput) nameInput.value = win.name || 'חלון';
+    document.getElementById('win-insp-wall').value = win.wall;
+    document.getElementById('win-insp-width').value = win.width;
+    document.getElementById('win-insp-height').value = win.height;
+    document.getElementById('win-insp-sill').value = win.sillHeight ?? 90;
+
+    const wallLen = getWallLengthCm(win.wall, this.state.room);
+    const maxOffset = Math.max(0, wallLen - win.width);
+    const slider = document.getElementById('win-insp-offset-slider');
+    slider.max = String(maxOffset);
+    slider.value = String(win.offset);
+    document.getElementById('win-insp-offset-badge').textContent = `${win.offset} ס״מ`;
+  }
+
+  renderACList() {
+    const listEl = document.getElementById('ac-list');
+    document.getElementById('ac-count').textContent = String(this.state.acs.length);
+
+    if (this.state.acs.length === 0) {
+      listEl.innerHTML = `<div class="empty-state">אין עדיין מזגנים בחדר.<br/>בחר קיר ומידות למעלה ולחץ על ״הוסף מזגן״.</div>`;
+      return;
+    }
+
+    const wallLabelMap = Object.fromEntries(WALL_OPTIONS.map((w) => [w.id, w.label]));
+    listEl.innerHTML = '';
+    for (const ac of this.state.acs) {
+      const row = document.createElement('div');
+      row.className = 'item-row';
+      if (ac.id === this.selectedACId) row.classList.add('selected');
+      const wallName = wallLabelMap[ac.wall] || ac.wall;
+
+      row.innerHTML = `
+        <div class="item-row-left">
+          <span class="item-color-dot" style="background:#0284c7"></span>
+          <div class="item-meta">
+            <div class="item-name">${this.escapeHtml(ac.name || 'מזגן')}</div>
+            <div class="item-dims">${wallName} • ${ac.width}×${ac.height} ס״מ • גובה ${ac.mountHeight} ס״מ</div>
+          </div>
+        </div>
+      `;
+      row.addEventListener('click', () => this.selectAC(ac.id));
+      listEl.appendChild(row);
+    }
+  }
+
+  syncACInspector() {
+    const insp = document.getElementById('ac-inspector');
+    const ac = this.state.acs.find((a) => a.id === this.selectedACId);
+    if (!ac) {
+      insp.classList.add('hidden');
+      return;
+    }
+
+    insp.classList.remove('hidden');
+    const nameInput = document.getElementById('ac-insp-name');
+    if (document.activeElement !== nameInput) nameInput.value = ac.name || 'מזגן';
+    document.getElementById('ac-insp-wall').value = ac.wall;
+    document.getElementById('ac-insp-width').value = ac.width;
+    document.getElementById('ac-insp-height').value = ac.height;
+    document.getElementById('ac-insp-depth').value = ac.depth;
+    document.getElementById('ac-insp-mount').value = ac.mountHeight ?? 220;
+
+    const wallLen = getWallLengthCm(ac.wall, this.state.room);
+    const maxOffset = Math.max(0, wallLen - ac.width);
+    const slider = document.getElementById('ac-insp-offset-slider');
+    slider.max = String(maxOffset);
+    slider.value = String(ac.offset);
+    document.getElementById('ac-insp-offset-badge').textContent = `${ac.offset} ס״מ`;
   }
 
   renderDoorList() {
@@ -1541,7 +2022,7 @@ class RoomPlannerApp {
       if (!pos) continue;
 
       const isSelected = item.id === this.selectedId;
-      const isColliding = this.collidingIds.has(item.id);
+      const isColliding = this.collidingIds.has(item.id) || this.blockedZoneItemIds.has(item.id);
       let cls = 'scene-label';
       if (isSelected) cls += ' selected';
       if (isColliding) cls += ' colliding';
@@ -1571,6 +2052,32 @@ class RoomPlannerApp {
       const sub = `${door.width}×${door.height} ס״מ${door.isOpen ? ' (פתוחה)' : ''}`;
       const html = `<span>🚪 ${this.escapeHtml(door.name || 'דלת')}</span><span class="scene-label-sub">${sub}</span>`;
       upsertLabel(`door-${door.id}`, cls, html, pos);
+    }
+
+    // Window labels
+    for (const win of this.state.windows) {
+      const worldCenter = this.roomMesh.getWindowWorldCenter(win);
+      if (this.state.viewMode === '2d') worldCenter.y = 0.25;
+      const pos = projectToScreen(worldCenter);
+      if (!pos) continue;
+
+      let cls = 'scene-label';
+      if (win.id === this.selectedWindowId) cls += ' selected';
+      const html = `<span>🪟 ${this.escapeHtml(win.name || 'חלון')}</span><span class="scene-label-sub">${win.width}×${win.height} ס״מ</span>`;
+      upsertLabel(`win-${win.id}`, cls, html, pos);
+    }
+
+    // AC labels
+    for (const ac of this.state.acs) {
+      const worldCenter = this.roomMesh.getACWorldCenter(ac);
+      if (this.state.viewMode === '2d') worldCenter.y = 0.3;
+      const pos = projectToScreen(worldCenter);
+      if (!pos) continue;
+
+      let cls = 'scene-label';
+      if (ac.id === this.selectedACId) cls += ' selected';
+      const html = `<span>❄️ ${this.escapeHtml(ac.name || 'מזגן')}</span><span class="scene-label-sub">${ac.width}×${ac.height} ס״מ</span>`;
+      upsertLabel(`ac-${ac.id}`, cls, html, pos);
     }
 
     // Clean up stale labels
